@@ -1,0 +1,60 @@
+<div class="studio-wrap">
+  <header class="studio-head">
+    <div class="identity"><span class="studio-mark" aria-hidden="true"></span><b>镜世界</b><span class="divider">/</span><span>打谱工作室</span></div>
+    <nav aria-label="谱面文件"><button data-action="new">新建</button><button data-action="import">导入 JSON</button><button data-action="export" class="outline">导出 JSON ↓</button></nav>
+  </header>
+  <section class="song-head">
+    <div><h1 data-id="song-title"></h1><p class="song-details"><span data-id="summary"></span></p></div>
+    <div class="test-buttons"><button data-action="test-here">从选中拍试玩</button><button class="primary" data-action="test-zero"><i class="triangle"></i>从头试玩</button></div>
+  </section>
+  <div class="studio-main">
+    <section class="arrangement" aria-labelledby="timeline-heading">
+      <div class="section-head"><h2 id="timeline-heading">编排时间轴</h2><div class="zoom"><button data-action="zoom-out" aria-label="缩小时间轴">−</button><span>缩放</span><button data-action="zoom-in" aria-label="放大时间轴">＋</button></div></div>
+      <div class="transport">
+        <button class="play" data-action="play" aria-label="播放"><span data-id="play-icon" class="triangle"></span></button>
+        <output class="time" aria-label="播放位置"><span data-id="sign" hidden>−</span><span data-id="minutes">00</span>:<span data-id="seconds">00</span><small>.<span data-id="hundredths">00</span></small></output>
+        <label class="sr" for="studio-rate">播放速度</label><select id="studio-rate" data-id="rate"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1.0×</option></select>
+        <button class="record" data-action="record" aria-pressed="false"><i></i>录制</button>
+      </div>
+      <div class="tracks">
+        <div class="lane-names" aria-hidden="true"><span>拍</span><b>波形</b><b>地形</b><b>演出</b><b>变速</b></div>
+        <div class="layers"><canvas data-id="wave" aria-label="波形与多轨时间轴，点击或拖动定位"></canvas><canvas data-id="cursor" aria-hidden="true"></canvas></div>
+      </div>
+      <div class="pan-line"><label for="studio-pan">平移</label><input id="studio-pan" data-id="pan" type="range" step="any" value="0" aria-label="时间轴平移"></div>
+      <div class="audio-row"><span class="audio-label">音源</span><strong data-id="audio-name"></strong><button data-action="audio">载入音频</button><button data-action="synth">合成节拍器</button></div>
+    </section>
+    <aside class="inspector">
+      <div class="section-head"><h2>拍点编辑</h2><label class="beat-number">第 <input data-id="beat" type="number" value="0" min="0" step="1" aria-label="选中拍"> 拍</label></div>
+      <div class="lane-tabs" aria-label="编辑轨道"><button data-lane="tiles">地形</button><button data-lane="events">演出</button><button data-lane="timingPoints">变速</button></div>
+      <div data-pane="tiles" class="edit-pane">
+        <label>地块类型<select data-id="tile"></select></label>
+        <label>台阶高度<input data-id="elevation" type="number" min="0" step="1" value="0"></label>
+        <button class="apply" data-action="tile">应用地形</button>
+        <div class="insert-actions"><button data-action="insert">插入一拍</button><button data-action="delete-tile">删除此拍</button></div>
+      </div>
+      <div data-pane="events" class="edit-pane" hidden>
+        <label>谱面事件<select data-id="event-list"></select></label>
+        <label>事件类型<select data-id="event-type"></select></label>
+        <div class="field-pair"><label>触发拍<input data-id="event-beat" type="number" min="0" step="any"></label><label>持续拍数<input data-id="duration" type="number" min="0" step="any" value="1"></label></div>
+        <label><span data-id="param-label"></span><input data-id="param" type="number" step="any"><select data-id="theme" hidden><option value="amethyst">紫晶</option><option value="glacier">冰川</option></select></label>
+        <div class="edit-actions"><button class="apply" data-action="event">保存事件</button><button data-action="delete-event">删除</button></div>
+      </div>
+      <div data-pane="timingPoints" class="edit-pane" hidden>
+        <label>变速点<select data-id="tempo-list"></select></label>
+        <div class="field-pair"><label>触发拍<input data-id="tempo-beat" type="number" min="0" step="any"></label><label>新 BPM<input data-id="tempo-bpm" type="number" min="0.01" step="any"></label></div>
+        <div class="edit-actions"><button class="apply" data-action="tempo">保存变速</button><button data-action="delete-tempo">删除</button></div>
+      </div>
+    </aside>
+  </div>
+  <section class="metadata"><div class="section-head"><h2>谱面信息</h2></div>
+    <div class="meta-fields">
+      <label class="title-field">曲名<input data-id="title" maxlength="180"></label>
+      <label>初始 BPM<input data-id="bpm" type="number" min="0.01" step="any"></label>
+      <label>首拍偏移（ms）<input data-id="offset" type="number" step="any"></label>
+      <label>难度<select data-id="difficulty"><option value="1">1 / 5</option><option value="2">2 / 5</option><option value="3">3 / 5</option><option value="4">4 / 5</option><option value="5">5 / 5</option></select></label>
+      <label>地块数<input data-id="length" type="number" min="1" step="1"></label>
+    </div>
+  </section>
+  <footer class="studio-foot"><details><summary>录制快捷键</summary><p>先开启录制并播放。1 平台、2 尖刺、3 断层、4 弹簧、5 传送门；Q 镜面翻转、W 镜头角度、E 色彩主题、R 涟漪。空格播放或暂停，方向键逐拍定位。</p></details><output data-id="status" role="status" aria-live="polite">就绪</output></footer>
+  <input type="file" hidden data-id="json-file" accept=".json,application/json"><input type="file" hidden data-id="audio-file" accept=".ogg,.mp3,.wav,audio/ogg,audio/mpeg,audio/wav,audio/x-wav">
+</div>

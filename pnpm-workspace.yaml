@@ -1,0 +1,4 @@
+allowBuilds:
+  cpu-features: false
+  babylonjs: false
+  esbuild: true

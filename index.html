@@ -2,38 +2,64 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Mirror World Web</title>
-    <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        background: #08090d;
-        touch-action: none;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      #renderCanvas {
-        width: 100%;
-        height: 100%;
-        display: block;
-        outline: none;
-      }
-      #hud-root {
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        font-family: system-ui, -apple-system, sans-serif;
-        color: #f4f6fb;
-      }
-    </style>
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>永不言弃 · 镜世界</title>
+    <link rel="stylesheet" href="/src/ui/game.css" />
+    <link rel="preload" href="./charts/demo-01.json" as="fetch" crossorigin="anonymous" />
   </head>
   <body>
-    <canvas id="renderCanvas"></canvas>
-    <div id="hud-root"></div>
+    <main id="game"></main>
+    <template id="game-view">
+    <canvas id="renderCanvas" tabindex="-1" aria-label="镜世界节奏跳跃轨道"></canvas>
+    <header id="hud" hidden>
+      <div class="progress"><progress max="100" value="0" aria-label="关卡进度"></progress><span id="percent">0%</span></div>
+      <div class="combo">连击 <b id="combo">0</b></div>
+      <output id="grade"> </output>
+      <button id="pause" type="button" aria-label="暂停"><i aria-hidden="true"></i></button>
+    </header>
+    <section id="overlay" aria-labelledby="title">
+      <div class="panel">
+        <p id="track-name">永不言弃</p>
+        <h1 id="title">镜世界</h1>
+        <p id="hint" role="status">正在准备轨道…</p>
+        <p id="result-summary" hidden></p>
+        <button id="action" type="button" hidden>开始挑战</button>
+        <div id="game-tools" hidden>
+          <button id="settings-open" type="button">设置</button>
+          <label>角色皮肤 <select id="skin"><option value="ink">小墨点</option><option value="crown">棱镜王冠</option></select></label>
+          <a href="?mode=editor" id="editor-link">打谱工作室</a>
+        </div>
+        <div id="replay-tools" hidden>
+          <button id="watch-replay" type="button" hidden>回放本局</button>
+          <button id="export-replay" type="button" hidden>导出录像</button>
+          <button id="import-replay" type="button">导入录像</button>
+          <input id="replay-file" type="file" accept=".json,application/json" hidden>
+        </div>
+      </div>
+    </section>
+    <button type="button" id="exit-test" hidden>返回编辑</button>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <div class="settings-head"><h2 id="settings-title">设置</h2><button id="close-settings" type="button" autofocus>完成</button></div>
+      <section aria-labelledby="cal-title">
+        <div class="settings-heading"><h3 id="cal-title">节拍校准</h3><span>120 BPM</span></div>
+        <p>听到鼓点时点按圆盘或按空格，连续跟拍 8 次。</p>
+        <div class="cal-row">
+          <button id="tap-pad" type="button" aria-label="跟拍采样" disabled>0 / 8</button>
+          <div><div class="cal-taps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <button id="calibrate" type="button">开始校准</button></div>
+        </div>
+        <p id="cal-result" role="status">可使用当前的扬声器或耳机校准。</p>
+        <div class="settings-heading"><label for="offset">手动补偿</label><output id="offset-value" for="offset">0 ms</output></div>
+        <input id="offset" type="range" min="-200" max="200" step="1" value="0">
+        <div class="range-labels" aria-hidden="true"><span>−200 ms</span><span>+200 ms</span></div>
+      </section>
+      <section><div class="settings-heading"><label for="reflection">镜面反射</label>
+        <select id="reflection"><option value="auto">自动</option><option value="planar">平面反射</option><option value="symmetry">对称倒影</option></select></div>
+        <p id="actual-reflection" role="status">正在检测图形后端…</p>
+      </section>
+    </dialog>
+    </template>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

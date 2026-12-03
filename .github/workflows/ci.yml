@@ -1,0 +1,52 @@
+name: Mirror World CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.23.0
+          run_install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run lint
+      - run: pnpm test --coverage
+      - run: pnpm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mirror-world-dist
+          path: dist/
+          if-no-files-found: error
+
+  safari:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: mirror-world-dist
+          path: dist
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Play and replay on native Safari
+        run: |
+          sudo /usr/bin/safaridriver --enable
+          /usr/bin/safaridriver --port 4444 &
+          driver_pid=$!
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory dist &
+          web_pid=$!
+          trap 'kill "$driver_pid" "$web_pid" 2>/dev/null || true' EXIT
+          node scripts/browser-smoke.mjs
