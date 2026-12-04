@@ -3,6 +3,7 @@ import { compose, synthOrigin } from '@audio/LevelAudio';
 import { AudioClock } from '@core/clock/AudioClock';
 import { Track } from '@core/chart/Track';
 import demo from '../../public/charts/demo-01.json';
+import drive from '../../public/charts/demo-02.json';
 
 // Offline PCM only. No streaming or browser timer is involved in these assertions.
 function offline(rate: number): Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'> {
@@ -47,6 +48,21 @@ it('gives the demo chorus more energy than the intro while preserving output hea
   expect(rms(32,48)).toBeGreaterThan(intro*1.15);
   rms(48,64);
   expect(peak).toBeLessThan(0.95);
+});
+
+it('renders the second score with its own arpeggio and headroom at the faster tempos', () => {
+  const track = Track.parse(drive), ctx = offline(24000);
+  const clock = new AudioClock({getCurrentTimeSec:()=>0});
+  clock.configure(track.data.meta.bpm,0,0,track.data.timingPoints);
+  const song = compose(ctx,clock,track.lastBeat,0,track.tiles,track.data.meta.audioUrl);
+  const reference = compose(ctx,clock,4,0,track.tiles.slice(0,5));
+  const left = song.getChannelData(0), right = song.getChannelData(1);
+  const other = reference.getChannelData(0);
+  const offbeat = Math.round(clock.beatToSeconds(0.25)*ctx.sampleRate);
+  expect(left.subarray(offbeat,offbeat+1000).some((v,i)=>Math.abs(v-other[offbeat+i])>0.04)).toBe(true);
+  let peak = 0;
+  for (let i=0; i<left.length; i++) peak = Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));
+  expect(peak).toBeLessThan(1);
 });
 
 it('scores both the approach and obstacle on the tempo grid, including unordered editor tiles', () => {

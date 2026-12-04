@@ -28,6 +28,7 @@ export class Flight {
   private firstBend = 0;
   private fromY = 0;
   private toY = 0;
+  private descentStart = 0;
   private curvature = 0;
   private takeoff = 0;
   private lift = 0;
@@ -75,6 +76,9 @@ export class Flight {
     } else {
       this.curvature = arcBend(y, endHeight, apex);
     }
+    // The downhill offset starts at zero on the second impulse, even on a late replan.
+    // Also keep the feet above the outgoing deck until its trailing edge clears.
+    this.descentStart = Math.max(this.end - 1 + deckReach, boosted ? this.boostAt : start);
     this.lift = y - this.floorAt(takeoff);
 
     for (let i = start + 1; i <= this.end; i++) {
@@ -105,7 +109,7 @@ export class Flight {
   private floorAt(beat: number): number {
     if (this.toY === this.fromY) return this.fromY;
     // On descents stay above the intervening column until the trailing edge clears it.
-    const from = this.toY < this.fromY ? this.end - 1 + deckReach : this.start;
+    const from = this.toY < this.fromY ? this.descentStart : this.start;
     const t = Math.max(0, (beat - from) / (this.end - from));
     return this.fromY + (this.toY - this.fromY) * t;
   }

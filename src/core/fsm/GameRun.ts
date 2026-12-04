@@ -20,10 +20,12 @@ export interface RunSnapshot {
   floorY: number;
   phase: number;
   combo: number;
+  peakCombo: number;
   judgment: JudgeResult | null;
   timingSide: TimingSide;
   springBonus: boolean;
   portalBeat: number;
+  innerWorld: boolean;
   takeoffBeat: number;
   landingBeat: number;
   feedbackUntil: number;
@@ -54,8 +56,8 @@ export class GameRun {
     private readonly recorder = new ReplayRecorder()
   ) {
     const y = track.tiles[0].elevation * ELEVATION_STEP;
-    this.frame = { state: GameState.Menu, beat: 0, x: 0, y, floorY: y, phase: 0, combo: 0,
-      judgment: null, timingSide: null, springBonus: false, portalBeat: -1,
+    this.frame = { state: GameState.Menu, beat: 0, x: 0, y, floorY: y, phase: 0, combo: 0, peakCombo: 0,
+      judgment: null, timingSide: null, springBonus: false, portalBeat: -1, innerWorld: false,
       takeoffBeat: 0, landingBeat: 0, feedbackUntil: 0, death: null };
   }
 
@@ -91,13 +93,18 @@ export class GameRun {
     this.buffered = this.bufferedSide = null;
     this.nextCrossing = startBeat;
     s.portalBeat = -1;
+    s.innerWorld = false;
+    // A playtest/replay starting halfway through the song inherits the world at that beat.
+    for (let i = 0; i < startBeat; i++) {
+      if (this.track.tiles[i].type === 'portal') s.innerWorld = !s.innerWorld;
+    }
     s.takeoffBeat = s.landingBeat = startBeat;
     s.timingSide = null;
     s.springBonus = false;
     s.state = GameState.Playing;
     s.beat = startBeat;
     s.x = startBeat * TILE_SPACING;
-    s.phase = s.combo = s.feedbackUntil = 0;
+    s.phase = s.combo = s.peakCombo = s.feedbackUntil = 0;
     s.y = s.floorY = tile.elevation * ELEVATION_STEP;
     s.judgment = s.death = null;
     if (tile.type === 'gap' || tile.type === 'spike') this.finish(tile.type);
@@ -196,6 +203,7 @@ export class GameRun {
     this.scoredTakeoff = beat;
     this.frame.springBonus = this.flight.boostAt !== Infinity;
     this.frame.combo += this.frame.springBonus ? 2 : 1;
+    this.frame.peakCombo = Math.max(this.frame.peakCombo, this.frame.combo);
     this.frame.timingSide = side;
     this.frame.judgment = grade;
     this.frame.feedbackUntil = beat + 0.8;
@@ -247,11 +255,14 @@ export class GameRun {
   }
 
   private crossPortals(through: number): void {
-    while (this.nextCrossing <= through) {
+    const last = Math.min(through, this.track.tiles.length - 1);
+    this.nextCrossing = Math.max(0, this.nextCrossing);
+    while (this.nextCrossing <= last) {
       const center = this.nextCrossing++;
       if (this.track.tiles[center].type === 'portal') {
         this.poseAt(center);
         this.frame.portalBeat = center;
+        this.frame.innerWorld = !this.frame.innerWorld;
         this.cue?.('portal');
       }
     }

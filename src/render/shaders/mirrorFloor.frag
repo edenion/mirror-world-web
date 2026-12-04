@@ -2,6 +2,7 @@ precision highp float;
 varying vec2 surfaceXZ;
 uniform vec4 pulse;
 uniform vec4 tone;
+uniform float inner;
 
 void main() {
   vec2 p = surfaceXZ;
@@ -21,8 +22,10 @@ void main() {
       * smoothstep(0.77,0.96,random) * smoothstep(1.3,4.0,bank);
   float curtain = smoothstep(5.0,17.0,bank) * (0.45+0.55*haze);
   vec3 backdrop = vec3(0.035*haze,0.065*(1.0-haze),0.10)*curtain;
-  vec3 glass = tone.rgb + backdrop + vec3(0.012,0.058,0.085)*haze + vec3(0.011,0.046,0.067)*rule
-      + vec3(0.018,0.12,0.15)*trace + vec3(0.30,0.56,0.66)*fleck
+  vec3 grid = mix(vec3(0.011,0.046,0.067), vec3(0.48,0.10,0.29), inner);
+  vec3 rail = mix(vec3(0.018,0.12,0.15), vec3(0.95,0.39,0.55), inner);
+  vec3 glass = tone.rgb + backdrop + vec3(0.012,0.058,0.085)*haze + grid*rule
+      + rail*trace + vec3(0.30,0.56,0.66)*fleck
       + vec3(0.11,0.65,0.74)*envelope*(0.5+0.5*sin(front*7.5));
   gl_FragColor = vec4(glass, 1.0-0.72/(1.0+bank*0.09));
 }

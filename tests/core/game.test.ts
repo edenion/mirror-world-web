@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import demo from '../../public/charts/demo-01.json';
-import { demoTaps } from '../fixtures/demoRoute';
+import drive from '../../public/charts/demo-02.json';
+import { demoTaps, driveTaps } from '../fixtures/demoRoute';
 import { Track } from '@core/chart/Track';
 import { AudioClock } from '@core/clock/AudioClock';
 import { GameRun, type RunCue } from '@core/fsm/GameRun';
@@ -46,6 +47,29 @@ describe('chart index', () => {
 });
 
 describe('beat-driven run', () => {
+  it.each([0, 0.16, 1.65])('joins both spring arcs on a descent with takeoff at %s', takeoff => {
+    const track = Track.parse({...demo, tiles: [
+      {beat:0,type:'spring',elevation:3}, {beat:1,type:'gap'}, {beat:2,elevation:1},
+    ]});
+    const flight = new Flight();
+    const pose = {x:0,y:0,phase:0,floorY:0};
+    flight.launch(track,0,true,takeoff,3*ELEVATION_STEP);
+    const height = (beat: number) => { flight.sample(beat,pose); return pose.y; };
+    expect(height(flight.boostAt - 1e-9)).toBeCloseTo(height(flight.boostAt),6);
+    expect(height(flight.boostAt + 1e-9)).toBeCloseTo(height(flight.boostAt),6);
+    expect(height(2)).toBeCloseTo(ELEVATION_STEP,9);
+    expect(flight.hazard).toBeNull();
+  });
+
+  it('bounds the portal scan at both ends, including an oversized catch-up interval', () => {
+    const {game,cues} = setup(trackOf(0,'portal',0));
+    game['nextCrossing'] = -1;
+    game['crossPortals'](Number.MAX_SAFE_INTEGER);
+    game['crossPortals'](Infinity);
+    expect(cues).toEqual(['portal']);
+    expect(game.view.portalBeat).toBe(1);
+  });
+
   it.each(['spike', 'gap', 'wall'] as const)('stops exactly at %s even when a frame skips the finish', hazard => {
     const { game, step, cues } = setup(trackOf(0, hazard === 'wall' ? 1 : hazard, 0));
     step(8);
@@ -80,6 +104,24 @@ describe('beat-driven run', () => {
     wall.press(0);
     wall.step(1);
     expect(wall.game.view.death).toBe('wall');
+  });
+
+  it('carries the inner world through rest, pause and a selected start, then exits on the next crossing', () => {
+    const {game,step} = setup(trackOf(0,'portal',0,0,'portal',0));
+    step(1.7); expect(game.view.innerWorld).toBe(true);
+    game.pause(); step(10); game.resume();
+    step(3.8); expect(game.view.innerWorld).toBe(true);
+    step(4); expect(game.view.innerWorld).toBe(false);
+    game.restart(3); expect(game.view.innerWorld).toBe(true);
+    step(7); expect(game.view).toMatchObject({state:GameState.Clear, portalBeat:4, innerWorld:false});
+    game.restart(); expect(game.view).toMatchObject({innerWorld:false, portalBeat:-1});
+  });
+
+  it('retains the highest combo after a terminal collision and clears it on restart', () => {
+    const {game,press,step} = setup(trackOf(0,0,0,0,'gap',0));
+    press(0); step(4);
+    expect(game.view).toMatchObject({state:GameState.Dead,combo:0,peakCombo:1});
+    game.restart(); expect(game.view.peakCombo).toBe(0);
   });
 
   it('stays above an elevated spike until the cube clears it on a downhill vault', () => {
@@ -342,5 +384,33 @@ describe('beat-driven run', () => {
     expect(result.beat).toBe(track.lastBeat);
     expect(result.combo).toBe(demoTaps.length + 3);
     expect(play(0)).toEqual(result);
+  });
+
+  it('clears the faster course and reproduces all four realm transitions from its recording', () => {
+    const track = Track.parse(drive);
+    const {game,press,step} = setup(track);
+    for (const beat of driveTaps) press(beat);
+    const gates = [12,32,48,68];
+    for (const [i,beat] of gates.entries()) {
+      step(beat); expect(game.view).toMatchObject({portalBeat:beat,innerWorld:i%2 === 0});
+    }
+    step(90);
+    expect(game.view).toMatchObject({state:GameState.Clear,beat:80,peakCombo:driveTaps.length+3,innerWorld:false});
+    const final = {...game.view};
+    game.playReplay(game.exportReplay());
+    step(100);
+    expect(game.view).toEqual(final);
+  });
+
+  it.each([demo,drive])('leaves the central beat of each camera crossing safe in $meta.title', chart => {
+    const track = Track.parse(chart);
+    for (const event of track.data.events.filter(e=>e.type === 'mirror_flip')) {
+      const middle = event.beat + event.durationBeats/2;
+      for (let b=Math.ceil(middle-0.5); b<=middle+0.5; b++) {
+        expect(['normal','portal']).toContain(track.tiles[b].type);
+        const flight = new Flight(); flight.launch(track,b,false);
+        expect(flight.hazard).toBeNull();
+      }
+    }
   });
 });

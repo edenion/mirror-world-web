@@ -12,6 +12,12 @@ import { trackZ } from './Space';
 
 const TAU = Math.PI * 2;
 const LEAD = 2.4;
+const LATE = 0.25;
+const BEHIND = 6;
+const AHEAD = 18;
+const WINDOW = BEHIND + 1 + AHEAD;
+const HORIZON_CELLS = 5;
+const STREAK_PAIRS = 2;
 
 /** A split annular extrusion. Its rim also forms the lit lip of the distant floating columns. */
 function bandMesh(scene: Scene): Mesh {
@@ -47,27 +53,31 @@ export class TrackSignals {
   private readonly prompts: Uint8Array;
 
   constructor(scene: Scene, private readonly track: Track, symmetry: boolean) {
-    // At most 22 gate rims, 6 target rings, 4 transit streaks and 20 distant bands.
-    this.batch = new InstanceBatch(bandMesh(scene), 52, symmetry);
-    this.batch.enableColors();
     this.prompts = new Uint8Array(track.tiles.length);
     const flight = new Flight();
-    for (let i=0; i<track.lastBeat; i++) {
+    let gates = 0, maxGates = 0;
+    for (let i=0; i<=track.lastBeat; i++) {
       const tile = track.tiles[i];
-      if (tile.type === 'spike' || tile.type === 'gap') continue;
+      if (i >= WINDOW && track.tiles[i-WINDOW].type === 'portal') gates--;
+      if (tile.type === 'portal') maxGates = Math.max(maxGates, ++gates);
+      if (i === track.lastBeat || tile.type === 'spike' || tile.type === 'gap') continue;
       flight.launch(track,i,false);
       if (flight.hazard === null && tile.type !== 'spring') continue;
       flight.launch(track,i,true);
       if (flight.hazard === null) this.prompts[i] = 1;
     }
+    const maxPrompts = 1 + Math.floor(LEAD + LATE);
+    const capacity = 2*(maxGates + maxPrompts + STREAK_PAIRS) + 4*HORIZON_CELLS;
+    this.batch = new InstanceBatch(bandMesh(scene), capacity, symmetry);
+    this.batch.enableColors();
   }
 
   update(s: Readonly<RunSnapshot>, beat: number, hit: number, landing: number, dip: number,
     mirrorSide: number, warning: number, reducedMotion: boolean): void {
     this.batch.count = 0;
     this.horizon(s.x, reducedMotion ? 0 : beat, mirrorSide, warning);
-    const center = Math.floor(s.beat), last = Math.min(this.track.lastBeat,center+8);
-    for (let i=Math.max(0,center-2); i<=last; i++) {
+    const center = Math.floor(s.beat), last = Math.min(this.track.lastBeat,center+AHEAD);
+    for (let i=Math.max(0,center-BEHIND); i<=last; i++) {
       const tile = this.track.tiles[i], x = i*TILE_SPACING;
       const y = tile.elevation*ELEVATION_STEP, z = trackZ(x);
       if (tile.type === 'portal') {
@@ -77,7 +87,7 @@ export class TrackSignals {
       }
       if (!this.prompts[i] || i === hit || s.state === GameState.Dead || s.state === GameState.Clear) continue;
       const until = i-s.beat;
-      if (until > LEAD || until < -0.25 || (i < s.landingBeat && i !== s.takeoffBeat)) continue;
+      if (until > LEAD || until < -LATE || (i < s.landingBeat && i !== s.takeoffBeat)) continue;
       const fraction = Math.max(0,until)/LEAD;
       const radius = 0.30 + 0.52*fraction;
       const top = y+0.037+(i === landing ? dip : 0);
@@ -88,7 +98,7 @@ export class TrackSignals {
     if (!reducedMotion && s.portalBeat >= 0 && age >= 0 && age < 1.5) {
       const tile = this.track.tiles[s.portalBeat], t = age/1.5;
       // Streaks widen down both sides of the passage, leaving the upcoming takeoff pad visible.
-      for (let j=0; j<2; j++) {
+      for (let j=0; j<STREAK_PAIRS; j++) {
         const x = s.portalBeat*TILE_SPACING + 0.85*j + t*3.2;
         const spread = 1.30 + 0.29*j + 0.62*t;
         for (let bank=-1; bank<=1; bank+=2) {
@@ -102,7 +112,7 @@ export class TrackSignals {
 
   private horizon(x: number, beat: number, side: number, warning: number): void {
     const cell = Math.floor(x/16);
-    for (let i=cell-1; i<=cell+3; i++) {
+    for (let i=cell-1; i<cell-1+HORIZON_CELLS; i++) {
       for (let bank=-1; bank<=1; bank+=2) {
         const variant = 0.5 + 0.5*Math.sin(i*4.3+bank*2.4);
         const px = i*16 + 6*bank, z = bank*(14+5*variant);

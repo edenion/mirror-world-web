@@ -53,7 +53,7 @@ export class Transport {
     const last = chart.tiles.length - 1;
     this.bufferOrigin = chart.meta.audioUrl.startsWith('synth:') ? synthOrigin(this.offset) : 0;
     if (chart.meta.audioUrl.startsWith('synth:')) {
-      this.song = compose(this.offline, this.clock, last, this.offset, chart.tiles);
+      this.song = compose(this.offline, this.clock, last, this.offset, chart.tiles, chart.meta.audioUrl);
       this.peaks = waveform(this.song);
     } else {
       this.song = this.fileUrl === chart.meta.audioUrl ? this.file : undefined;

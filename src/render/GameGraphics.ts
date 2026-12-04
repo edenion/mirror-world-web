@@ -19,7 +19,6 @@ export class GameGraphics {
       const planar = usePlane(engine, mode);
       const world = new TrackScene(engine, track, planar);
       await world.prepare(state);
-      world.publishStats();
       return new GameGraphics(engine,track,world,planar);
     } catch (error) { engine.dispose(); throw error; }
   }
@@ -48,7 +47,7 @@ export class GameGraphics {
     this.closed = true;
     this.engine.stopRenderLoop();
     this.engine.dispose();
-    if (this.world.stats) {
+    if (this.world.stats && Reflect.get(window,'mirrorPerf') === this.world.stats) {
       Reflect.deleteProperty(window,'mirrorPerf');
       Reflect.deleteProperty(window,'mirrorBudget');
     }

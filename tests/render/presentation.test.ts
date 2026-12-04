@@ -20,6 +20,25 @@ import { ShowTrack } from '@render/ShowTrack';
 import demo from '../../public/charts/demo-01.json';
 
 describe('visual beat tracks', () => {
+  it.each([false,true])('keeps every visible gate in a long dense chart (symmetry %s)', symmetry => {
+    const engine = new NullEngine();
+    try {
+      const scene = new Scene(engine);
+      const track = Track.parse({...demo,tiles:Array.from({length:2048},(_,beat)=>({beat,type:'portal'}))});
+      const signals = new TrackSignals(scene,track,symmetry);
+      const state = {...new GameRun(track,new AudioClock({getCurrentTimeSec:()=>0})).view,
+        beat:1024.25,x:2048.5,portalBeat:1024};
+      signals.update(state,state.beat,-1,-1,0,0,0,false);
+      const mesh = scene.meshes[0] as Mesh;
+      const copies = symmetry ? 2 : 1;
+      // Two rims per gate in [-6,+18], plus ten pairs of horizon bands and four transit streaks.
+      expect(mesh.thinInstanceCount).toBe((25*2+20+4)*copies);
+      const matrices = mesh.thinInstanceGetWorldMatrices();
+      expect(matrices[(20+48)*copies].m[12]).toBeCloseTo((1024+18)*2-0.13,3);
+      expect(scene.meshes).toHaveLength(1);
+    } finally { engine.dispose(); }
+  });
+
   it('samples unordered, interrupted, simultaneous and instantaneous events without accumulating frames', () => {
     const show = new ShowTrack([
       { type: 'mirror_flip', beat: 6, durationBeats: 2, params: { angleDeg: -90 } },

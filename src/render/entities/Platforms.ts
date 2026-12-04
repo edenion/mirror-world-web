@@ -152,7 +152,7 @@ export class Platforms {
     this.update(0,-1,0);
   }
 
-  update(beat: number, hit: number, theme: number, land = -1, warning = 0, perfect = -1): void {
+  update(beat: number, hit: number, theme: number, land = -1, warning = 0, perfect = -1, inner = 0): void {
     const start = Math.max(0,Math.floor(beat/8)*8-10);
     const spring = land >= 0 && this.track.tiles[land]?.type === 'spring';
     const age = (beat-land)/(spring ? 0.76 : 0.49);
@@ -203,7 +203,8 @@ export class Platforms {
     }
     const gain = (hit === perfect ? 1.5 : 0.75)*pulse;
     setEmission(this.glow,(0.46+theme)*gain,3.7*gain,4.3*gain);
-    setEmission(this.ice,0.06+theme*0.33+warning*1.6,0.67-theme*0.44-warning*0.15,0.76+theme*0.27-warning*0.48);
+    setEmission(this.ice,0.06+theme*0.33+warning*1.6+inner*1.25,0.67-theme*0.44-warning*0.15+inner*0.13,
+      0.76+theme*0.27-warning*0.48+inner*0.33);
   }
 
   private recoil(tile: number, dip: number): void {

@@ -11,25 +11,48 @@ import { ReplaySchema } from '@schema/replay.schema';
 import type { GameGraphics } from '@render/GameGraphics';
 import { HudController } from '@ui/HudController';
 import { readSettings, SettingsPanel } from '@ui/SettingsPanel';
+import { LocalBest } from '@ui/LocalBest';
 
 interface Playtest { track: Track; audio: AudioManager; song: AudioBuffer; startBeat: number; onExit(): void }
 let crownSelected = false;
 
-async function demo(): Promise<Track> {
-  const response = await fetch('./charts/demo-01.json');
+const levels = [
+  {slug:'demo-01', title:'镜面脉冲'},
+  {slug:'demo-02', title:'折光夜行'},
+] as const;
+type Level = typeof levels[number];
+
+async function loadLevel(level: Level): Promise<Track> {
+  const response = await fetch('./charts/' + level.slug + '.json');
   if (!response.ok) throw new Error('无法读取关卡。');
   return Track.parse(await response.json());
 }
 
 export async function startGame(test?: Playtest): Promise<void> {
+  const slug = new URLSearchParams(location.search).get('level');
+  await openLevel(levels.find(level => level.slug === slug) ?? levels[0], test);
+}
+
+async function openLevel(level: Level, test?: Playtest, loaded?: Track): Promise<void> {
   const host = document.querySelector<HTMLElement>('#game')!;
   host.replaceChildren(document.querySelector<HTMLTemplateElement>('#game-view')!.content.cloneNode(true));
   const hud = new HudController();
-  const track = test?.track ?? await demo();
+  const track = test?.track ?? loaded ?? await loadLevel(level);
   const audio = test?.audio ?? new AudioManager();
   const clock = new AudioClock(audio);
   const prefs = readSettings();
   const meta = track.data.meta;
+  const best = test ? undefined : new LocalBest(meta.id);
+  const bestText = host.querySelector<HTMLElement>('#level-best')!;
+  function showBest(): void {
+    if (best) bestText.textContent = '最佳进度 ' + best.progress + '% · 最高连击 ' + best.combo;
+  }
+  function saveBest(): void {
+    if (!best || game.replaying || game.view.state === GameState.Menu) return;
+    const progress = track.lastBeat ? Math.floor(100 * game.view.beat / track.lastBeat) : 100;
+    best.record(progress,game.view.peakCombo);
+    showBest();
+  }
   clock.configure(meta.bpm, meta.offsetMs, prefs.offsetMs, track.data.timingPoints);
   const query = new URLSearchParams(location.search);
   const forced = query.get('reflection');
@@ -72,6 +95,7 @@ export async function startGame(test?: Playtest): Promise<void> {
 
   function result(): void {
     if (!events.signal.aborted && (game.view.state === GameState.Dead || game.view.state === GameState.Clear)) {
+      saveBest();
       hud.result(game.view.beat,game.totals,game.replaying);
     }
   }
@@ -119,6 +143,7 @@ export async function startGame(test?: Playtest): Promise<void> {
     catch (error) { g.dispose(); throw error; }
     if (events.signal.aborted) { g.dispose(); throw new Error('试玩已结束。'); }
     graphics = g;
+    g.world.publishStats();
     settings.describeQuality(g.quality);
     g.engine.onResizeObservable.add(() => { redraw = true; });
     g.engine.onContextRestoredObservable.add(() => { redraw = true; });
@@ -189,6 +214,7 @@ export async function startGame(test?: Playtest): Promise<void> {
     if (pausedCount === 0) game.update(now);
     if (game.view.state === GameState.Playing) {
       game.pause(); music!.silence(); clock.stop();
+      saveBest();
     }
     hud.update(game.view); redraw = true;
   }
@@ -207,6 +233,30 @@ export async function startGame(test?: Playtest): Promise<void> {
   }
 
   const back = host.querySelector<HTMLButtonElement>('#exit-test')!;
+  const select = host.querySelector<HTMLSelectElement>('#level-select')!;
+  if (!test) {
+    for (const option of levels) select.add(new Option(option.title, option.slug));
+    select.value = level.slug;
+    host.querySelector<HTMLElement>('#level-picker')!.hidden = false;
+    showBest();
+    select.addEventListener('change', async () => {
+      const next = levels.find(option => option.slug === select.value);
+      if (!next || next === level || activating || switching) { select.value = level.slug; return; }
+      switching = select.disabled = true;
+      intent++;
+      try {
+        const nextTrack = await loadLevel(next);
+        if (events.signal.aborted) return;
+        const url = new URL(location.href);
+        url.searchParams.set('level',next.slug);
+        history.replaceState(history.state,'',url);
+        dispose();
+        await openLevel(next,undefined,nextTrack);
+      } catch (error) {
+        if (!events.signal.aborted) { select.value = level.slug; hud.message((error as Error).message); }
+      } finally { switching = select.disabled = false; }
+    }, listener);
+  }
   back.hidden = !test;
   host.querySelector<HTMLAnchorElement>('#editor-link')!.hidden = !!test;
   back.addEventListener('click', () => { dispose(); test?.onExit(); }, listener);
@@ -274,7 +324,7 @@ export async function startGame(test?: Playtest): Promise<void> {
     else void activate();
   }, listener);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { intent++; pause(); } }, listener);
-  window.addEventListener('pagehide', e => { if (e.persisted) pause(); else dispose(); }, listener);
+  window.addEventListener('pagehide', e => { if (e.persisted) pause(); else { saveBest(); dispose(); } }, listener);
   hud.load(track,startBeat);
   hud.update(game.view);
   performance.mark('mirror-menu-ready');

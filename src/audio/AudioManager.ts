@@ -52,7 +52,7 @@ export class AudioManager implements ClockSource {
   public prepareLevel(clock: AudioClock, track: Track, song?: AudioBuffer, offsetSec = 0, bufferOrigin?: number): LevelAudio {
     if (!this.ctx) throw new Error('请先启动音频。');
     this.level?.dispose();
-    this.level = new LevelAudio(this.ctx, clock, track.tiles, song, offsetSec, bufferOrigin);
+    this.level = new LevelAudio(this.ctx, clock, track.tiles, song, offsetSec, bufferOrigin, track.data.meta.audioUrl);
     return this.level;
   }
 

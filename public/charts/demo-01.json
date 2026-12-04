@@ -86,8 +86,8 @@
     { "beat": 28, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": -180 } },
     { "beat": 32, "type": "ripple_pulse", "durationBeats": 3, "params": { "strength": 1.6 } },
     { "beat": 38, "type": "color_theme", "durationBeats": 3, "params": { "theme": "glacier" } },
-    { "beat": 48, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": 180 } },
-    { "beat": 56, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": -180 } },
+    { "beat": 42, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": 180 } },
+    { "beat": 59, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": -180 } },
     { "beat": 62, "type": "ripple_pulse", "durationBeats": 2 }
   ]
 }

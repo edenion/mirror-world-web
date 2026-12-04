@@ -44,6 +44,8 @@ jobs:
       - name: Play and replay on native Safari
         run: |
           sudo /usr/bin/safaridriver --enable
+          # Warm LaunchServices and the GUI app before negotiating the automation session.
+          open -a Safari about:blank
           /usr/bin/safaridriver --port 4444 &
           driver_pid=$!
           python3 -m http.server 4173 --bind 127.0.0.1 --directory dist &

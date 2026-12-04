@@ -120,7 +120,7 @@ mirror-world-web/
 - `tiles`：每拍的地形类型（`normal` / `spike` / `gap` / `spring` / `portal`）与高度层级 `elevation`。
 - `events`：镜世界演出事件轨（`mirror_flip` / `camera_angle` / `color_theme` / `ripple_pulse`）。
 
-传送门以地块中心拍为穿越平面。落地与飞越均在通过该平面时触发一次音效、门侧穿梭光带和镜面涟漪。
+传送门以地块中心拍为穿越平面。每次落地或飞越该平面时切换一次表里世界，触发穿门音效、光带与镜面涟漪。世界状态保持到下一扇门，暂停、回放和从选中拍开始试玩均沿用对应拍点的状态。镜头换边正中的一拍应能自动通过。
 
 ### 4.5 确定性录像与回放 (`core/replay`)
 每次游玩仅记录 `{ chartId, seed, offsetMs, inputs: Array<{ beatTime, action }> }`，支持导入 JSON 100% 复现任意一局的判定与死亡现场，用于自动化回归测试与 Bug 排查。

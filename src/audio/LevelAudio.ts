@@ -32,7 +32,9 @@ function mix(song: AudioBuffer, sample: Float32Array, at: number, gain = 1, pan 
 // Sample zero of generated PCM can precede file-time zero on a negative-offset chart.
 export function synthOrigin(offsetSec: number): number { return Math.min(0, offsetSec); }
 
-const chords = [[50,53,57,64],[46,50,53,57],[48,52,55,62],[45,52,55,61]];
+const pulseChords = [[50,53,57,64],[46,50,53,57],[48,52,55,62],[45,52,55,61]];
+const driveChords = [[52,55,59,66],[55,59,62,69],[48,55,59,64],[47,54,57,63]];
+const driveArpeggio = [0,1,2,3,2,1,3,2];
 const notes = [0,2,1,3,2,0,3,1];
 // Two-bar call and response in chord tones; gaps leave space for the player's accents.
 const chorusHook = [0, 2, -1, 3, 2, 1, 3, -1, 3, 2, 1, -1, 2, 0, 1, 2];
@@ -53,7 +55,10 @@ function chordBed(song: AudioBuffer, from: number, end: number, chord: readonly 
 
 // Compose directly into resident PCM once. All onsets use the same tempo map
 // as collisions and rendering, including fractional timing points.
-export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>, clock: AudioClock, lastBeat: number, offsetSec = 0, tiles?: readonly Readonly<TileData>[]): AudioBuffer {
+export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>, clock: AudioClock, lastBeat: number,
+  offsetSec = 0, tiles?: readonly Readonly<TileData>[], audioUrl = 'synth:mirror-pulse'): AudioBuffer {
+  const drive = audioUrl === 'synth:prism-drive';
+  const chords = drive ? driveChords : pulseChords;
   const rate = ctx.sampleRate;
   const first = offsetSec - synthOrigin(offsetSec);
   const frame = (beat: number): number => Math.round((clock.beatToSeconds(beat)+first)*rate);
@@ -122,7 +127,13 @@ export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer
       mix(song,snare,frame(beat+0.75),0.72,0.30);
       if (beat%16 === 15) mix(song,snare,frame(beat+0.875),0.91,0.50);
     }
-    if (section%2 || beat%2 === 0) {
+    if (drive) {
+      // Short offbeat arpeggios answer the kick. Change register halfway through each bar.
+      const step = (beat*2)%driveArpeggio.length;
+      mix(song,keys[chord][driveArpeggio[step]],frame(beat+0.25),0.82,-0.26);
+      mix(song,keys[chord][driveArpeggio[step+1]],off,0.70,0.30);
+      if (barBeat === 2) mix(song,bass[chord][1],frame(beat+0.75),0.70,-0.10);
+    } else if (section%2 || beat%2 === 0) {
       const note = keys[chord][notes[beat%8]];
       mix(song,note,beat%4 === 3 ? off : at,1,beat%2 ? 0.24 : -0.28);
       mix(song,note,frame(beat+0.75),0.22,0.65);
@@ -202,8 +213,8 @@ export class LevelAudio {
   private bus: GainNode | null = null;
 
   constructor(private readonly ctx: AudioContext, clock: AudioClock, tiles: readonly Readonly<TileData>[], song?: AudioBuffer,
-    offsetSec = 0, private readonly bufferOrigin = song ? 0 : synthOrigin(offsetSec)) {
-    this.song = song ?? compose(ctx, clock, tiles.length - 1, offsetSec, tiles);
+    offsetSec = 0, private readonly bufferOrigin = song ? 0 : synthOrigin(offsetSec), audioUrl?: string) {
+    this.song = song ?? compose(ctx, clock, tiles.length - 1, offsetSec, tiles, audioUrl);
     // A memoryless soft knee leaves the transient on its scheduled sample, even on stacked hits.
     this.mix = ctx.createGain();
     this.mix.gain.value = 0.5;

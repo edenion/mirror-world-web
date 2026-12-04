@@ -44,20 +44,21 @@ export class MirrorFloor {
     this.material = new ShaderMaterial('ruled mirror glass', scene,
       { vertexSource: gpu ? wgslVertex : glslVertex, fragmentSource: gpu ? wgsl : glsl }, {
         shaderLanguage: gpu ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
-        attributes: ['position'], uniforms: ['world', 'viewProjection', 'reflectedVP', 'pulse', 'tone'],
+        attributes: ['position'], uniforms: ['world', 'viewProjection', 'reflectedVP', 'pulse', 'tone', 'inner'],
         samplers: planar ? ['reflection'] : [], defines: planar ? ['#define PLANAR'] : [],
         needAlphaBlending: !planar,
       });
     this.material.setMatrix('reflectedVP', matrix);
     this.material.setVector4('pulse', this.pulse);
     this.material.setVector4('tone', this.tone);
+    this.material.setFloat('inner', 0);
     this.mesh = CreateGround('mirror plane', { width: 300, height: 300 }, scene);
     this.mesh.position.y = MIRROR_Y;
     this.mesh.material = this.material;
     this.mesh.isPickable = false;
   }
 
-  public update(beat: number, theme: number, event: ChartEventData | undefined, perfect: number, portal: number): void {
+  public update(beat: number, theme: number, event: ChartEventData | undefined, perfect: number, portal: number, inner: number): void {
     let start = perfect, duration = 1, strength = 1;
     if (event && event.beat >= start) {
       start = event.beat;
@@ -72,7 +73,8 @@ export class MirrorFloor {
     const f = duration > 0 ? (beat - start) / duration : 1;
     const x = start*TILE_SPACING;
     this.pulse.set(x, trackZ(x), f, start < 0 ? 0 : strength * Math.max(0, 1-f));
-    this.tone.set(0.018+theme*0.055,0.045-theme*0.018,0.087+theme*0.065,beat);
+    this.material.setFloat('inner',inner);
+    this.tone.set(0.018+theme*0.055+inner*0.11,0.045-theme*0.018-inner*0.015,0.087+theme*0.065,beat);
     this.mesh.position.x = Math.floor(beat/16) * 16*TILE_SPACING;
   }
 }

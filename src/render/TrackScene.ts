@@ -35,6 +35,7 @@ export class TrackScene {
   private landing = -1;
   private readonly motion = matchMedia('(prefers-reduced-motion: reduce)');
   private lightingTheme = -1;
+  private lightingRealm = -1;
   readonly stats?: RenderStats;
   redraw = true;
   private crown?: Promise<void>;
@@ -159,20 +160,24 @@ export class TrackScene {
     const portalAge = effectBeat - s.portalBeat;
     const transit = s.portalBeat >= 0 && portalAge >= 0 && portalAge < 1.5
       ? Math.min(1,portalAge/0.15)*(1-portalAge/1.5)**2 : 0;
-    const realm = this.show.theme + (0.86-this.show.theme)*side;
-    const theme = realm*(1-transit);
-    if (theme !== this.lightingTheme) {
+    const theme = (this.show.theme + (0.86-this.show.theme)*side)*(1-transit);
+    const f = s.portalBeat < 0 ? 1 : Math.min(1,Math.max(0,portalAge/0.65));
+    const blend = f*f*(3-2*f);
+    const inner = s.innerWorld ? blend : 1-blend;
+    if (theme !== this.lightingTheme || inner !== this.lightingRealm) {
       this.lightingTheme = theme;
-      this.scene.clearColor.set(0.021+0.042*theme,0.047-0.012*theme,0.085+0.026*theme,1);
-      this.sky.diffuse.set(0.67+0.19*theme,0.88-0.25*theme,1);
+      this.lightingRealm = inner;
+      this.scene.clearColor.set(0.021+0.042*theme+0.12*inner,0.047-0.012*theme-0.018*inner,0.085+0.026*theme,1);
+      this.sky.diffuse.set(0.67+0.19*theme+0.26*inner,0.88-0.25*theme-0.20*inner,1-0.19*inner);
+      this.sky.groundColor.set(0.07+0.32*inner,0.16-0.10*inner,0.22);
     }
     const shakeAge = s.state === GameState.Dead ? effectBeat-s.beat : 1;
     const reduced = this.motion.matches;
     this.cameras.update(s,reduced ? 0 : side,reduced ? 0 : this.show.angle,reduced ? 1 : shakeAge);
     this.player.update(s, this.cameras.yaw);
-    this.platforms.update(effectBeat,this.hit,theme,this.landing,this.show.warning,this.perfect);
+    this.platforms.update(effectBeat,this.hit,theme,this.landing,this.show.warning,this.perfect,inner);
     this.signals.update(s,effectBeat,this.hit,this.landing,this.platforms.dip,side,this.show.warning,reduced);
-    this.floor.update(effectBeat, theme, this.show.pulseAt(s.beat), this.perfect, s.portalBeat);
+    this.floor.update(effectBeat, theme, this.show.pulseAt(s.beat), this.perfect, s.portalBeat, inner);
     this.impacts.update(s, effectBeat, this.landing, this.platforms.dip);
   }
 

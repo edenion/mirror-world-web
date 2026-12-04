@@ -2,6 +2,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import { MIRROR_Y } from './Space';
 
+const capacityError = new RangeError('轨道实例超过预分配的缓冲区。');
+
 /** Main and reflected transforms share one submission in symmetry mode. */
 export class InstanceBatch {
   private readonly matrices: Float32Array;
@@ -27,6 +29,7 @@ export class InstanceBatch {
   }
 
   add(x:number,y:number,z:number,sx:number,sy:number,sz:number): void {
+    if (this.count*16 >= this.matrices.length) throw capacityError;
     this.write(x,y,z,sx,sy,sz);
     if (this.symmetry) this.write(x,2*MIRROR_Y-y,z,sx,-sy,sz);
   }

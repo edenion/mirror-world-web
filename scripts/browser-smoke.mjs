@@ -37,7 +37,19 @@ const caps = { browserName };
 if (browserName === 'chrome' && process.env.CHROME_BINARY) {
   caps['goog:chromeOptions'] = { binary: process.env.CHROME_BINARY, args: ['--headless','--enable-gpu'] };
 }
-const created = await request('/session','POST',{capabilities:{alwaysMatch:caps}});
+async function createSession() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request('/session','POST',{capabilities:{alwaysMatch:caps}});
+    } catch (error) {
+      // A ready driver can still be waiting for Safari's remote inspector on a cold macOS VM.
+      if (browserName !== 'safari' || attempt === 3 || !/timed out.*RWIApplication/is.test(error.message)) throw error;
+      console.warn(`Safari inspector not ready (session attempt ${attempt}/3): ${error.message}`);
+      await delay(attempt * 1000);
+    }
+  }
+}
+const created = await createSession();
 session = '/session/' + created.sessionId;
 try {
   await request('/url','POST',{url:origin+'/?stats=1'});
@@ -48,6 +60,7 @@ try {
   await click('#action');
   await terminal();
   assert.equal(await evaluate('return mirrorReplay.snapshot().death'),'spike');
+  const bestAfterPlay = await evaluate('return document.querySelector("#level-best").textContent');
   const chart = await (await fetch(origin+'/charts/demo-01.json')).json();
   const tape = { chartId:chart.meta.id,seed:713,offsetMs:35,
     inputs:[-0.24,0.012,4.13].map(beatTime=>({beatTime,action:'JUMP'})) };
@@ -75,6 +88,17 @@ try {
     await click('#watch-replay');
     assert.deepEqual(await readRun(),first);
   }
+  assert.equal(await evaluate('return document.querySelector("#level-best").textContent'),bestAfterPlay);
+  // Switching courses rebuilds the play scene and restores that chart's own score.
+  async function selectLevel(slug, id) {
+    await evaluate(`const select=document.querySelector('#level-select');
+      select.value=arguments[0]; select.dispatchEvent(new Event('change'));`,slug);
+    await until('selected chart '+slug,()=>evaluate('return window.mirrorReplay?.export().chartId===arguments[0] && mirrorReplay.snapshot().state==="MENU"',id));
+  }
+  const render = await evaluate('return mirrorPerf.report()');
+  await selectLevel('demo-02','demo-02');
+  await selectLevel('demo-01',chart.meta.id);
+  assert.equal(await evaluate('return document.querySelector("#level-best").textContent'),bestAfterPlay);
   console.log(JSON.stringify({browser:created.capabilities.browserName,version:created.capabilities.browserVersion,
-    terminal:first,render:await evaluate('return mirrorPerf.report()')}));
+    terminal:first,render}));
 } finally { await request('','DELETE'); }

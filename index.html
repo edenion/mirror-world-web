@@ -6,7 +6,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>永不言弃 · 镜世界</title>
     <link rel="stylesheet" href="/src/ui/game.css" />
-    <link rel="preload" href="./charts/demo-01.json" as="fetch" crossorigin="anonymous" />
   </head>
   <body>
     <main id="game"></main>
@@ -17,6 +16,7 @@
       <div class="progress"><progress max="100" value="0" aria-label="关卡进度"></progress><span id="percent">0%</span></div>
       <div class="combo">连击 <b id="combo">0</b><small id="spring-bonus" hidden>弹簧 +1</small></div>
       <output id="grade"> </output>
+      <output id="world-crossing" hidden>进入里世界</output>
       <output id="count-in" aria-label="预备拍" hidden><i aria-hidden="true"></i><small>预备</small><strong>4</strong></output>
       <button id="pause" type="button" aria-label="暂停"><i aria-hidden="true"></i></button>
     </header>
@@ -26,6 +26,11 @@
         <h1 id="title">镜世界</h1>
         <p id="hint" role="status">正在准备轨道…</p>
         <p id="result-summary" hidden></p>
+        <div id="level-picker" hidden>
+          <label for="level-select">关卡</label>
+          <select id="level-select"></select>
+          <span id="level-best"></span>
+        </div>
         <button id="action" type="button" hidden>开始挑战</button>
         <div id="game-tools" hidden>
           <button id="settings-open" type="button">设置</button>

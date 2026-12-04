@@ -25,6 +25,8 @@ export class HudController {
   private readonly gradeElement = this.header.querySelector<HTMLOutputElement>('#grade')!;
   private readonly grade = this.gradeElement.firstChild as Text;
   private readonly bonus = this.header.querySelector<HTMLElement>('#spring-bonus')!;
+  private readonly crossing = this.header.querySelector<HTMLOutputElement>('#world-crossing')!;
+  private readonly crossingText = this.crossing.firstChild as Text;
   private readonly title = this.overlay.querySelector('#title')!.firstChild as Text;
   private readonly hint = this.overlay.querySelector('#hint')!.firstChild as Text;
   private comboText: string[] = [];
@@ -93,6 +95,12 @@ export class HudController {
   }
 
   public update(s: Readonly<RunSnapshot>): void {
+    const atGate = s.state === GameState.Playing && s.portalBeat >= 0 && s.beat-s.portalBeat < 1.5;
+    if (this.crossing.hidden === atGate) this.crossing.hidden = !atGate;
+    if (atGate) {
+      const label = s.innerWorld ? '进入里世界' : '返回表世界';
+      if (this.crossingText.data !== label) this.crossingText.data = label;
+    }
     const progress = this.lastBeat ? Math.floor(100 * s.beat / this.lastBeat) : 100;
     if (this.shownProgress !== progress) {
       this.shownProgress = progress;
