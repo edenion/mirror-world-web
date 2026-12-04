@@ -1,5 +1,6 @@
 import type { AudioClock } from '@core/clock/AudioClock';
 import type { TileData } from '@schema/chart.schema';
+import { spikeUp } from '@core/physics/Mechanisms';
 import type { RunCue } from '@core/fsm/GameRun';
 
 function noise(seed: number): () => number {
@@ -35,6 +36,8 @@ export function synthOrigin(offsetSec: number): number { return Math.min(0, offs
 const pulseChords = [[50,53,57,64],[46,50,53,57],[48,52,55,62],[45,52,55,61]];
 const driveChords = [[52,55,59,66],[55,59,62,69],[48,55,59,64],[47,54,57,63]];
 const driveArpeggio = [0,1,2,3,2,1,3,2];
+const spiralChords = [[54,57,61,68],[50,54,57,64],[47,54,57,62],[49,53,56,63]];
+const spiralMotif = [3,2,0,1,0,2,3,1];
 const notes = [0,2,1,3,2,0,3,1];
 // Two-bar call and response in chord tones; gaps leave space for the player's accents.
 const chorusHook = [0, 2, -1, 3, 2, 1, 3, -1, 3, 2, 1, -1, 2, 0, 1, 2];
@@ -58,7 +61,8 @@ function chordBed(song: AudioBuffer, from: number, end: number, chord: readonly 
 export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>, clock: AudioClock, lastBeat: number,
   offsetSec = 0, tiles?: readonly Readonly<TileData>[], audioUrl = 'synth:mirror-pulse'): AudioBuffer {
   const drive = audioUrl === 'synth:prism-drive';
-  const chords = drive ? driveChords : pulseChords;
+  const spiral = audioUrl === 'synth:abyss-spiral';
+  const chords = spiral ? spiralChords : drive ? driveChords : pulseChords;
   const rate = ctx.sampleRate;
   const first = offsetSec - synthOrigin(offsetSec);
   const frame = (beat: number): number => Math.round((clock.beatToSeconds(beat)+first)*rate);
@@ -73,7 +77,7 @@ export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer
     const height = new Int32Array(lastBeat + 1);
     for (const tile of tiles) height[tile.beat] = tile.elevation;
     for (const tile of tiles) {
-      if (tile.type === 'spike' || tile.type === 'gap' || tile.elevation > height[Math.max(0, tile.beat - 1)]) {
+      if (spikeUp(tile,tile.beat) || tile.type === 'gap' || tile.elevation > height[Math.max(0, tile.beat - 1)]) {
         accent[tile.beat] |= 2;
         if (tile.beat > 0) accent[tile.beat - 1] |= 1;
       }
@@ -127,7 +131,12 @@ export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer
       mix(song,snare,frame(beat+0.75),0.72,0.30);
       if (beat%16 === 15) mix(song,snare,frame(beat+0.875),0.91,0.50);
     }
-    if (drive) {
+    if (spiral) {
+      const note = keys[chord][spiralMotif[beat % 8]];
+      mix(song,note,frame(beat + 0.25),0.9,-0.32);
+      mix(song,note,frame(beat + 0.625),0.43,0.52);
+      if (barBeat % 2 === 0) mix(song,bass[chord][1],off,0.76);
+    } else if (drive) {
       // Short offbeat arpeggios answer the kick. Change register halfway through each bar.
       const step = (beat*2)%driveArpeggio.length;
       mix(song,keys[chord][driveArpeggio[step]],frame(beat+0.25),0.82,-0.26);
@@ -230,6 +239,8 @@ export class LevelAudio {
     this.downbeat = new EffectVoice(ctx, this.mix, 0.19, t => 0.30*Math.exp(-23*t)*Math.sin(tau*(86*t + 1.6*(1-Math.exp(-45*t))))
       + 0.18*ring(t, 1320, 48));
     this.voices = {
+      crumble: new EffectVoice(ctx, this.mix, 0.23, t => 0.16*grain()*Math.exp(-43*t)
+        + 0.11*ring(t, 1650, 32) + 0.09*ring(t-0.035, 930, 26)),
       land: new EffectVoice(ctx, this.mix, 0.22, t => {
         const skin = tau*(62*t + 2.2*(1-Math.exp(-51*t)));
         return 0.32*Math.exp(-20*t)*Math.sin(skin) + 0.14*Math.exp(-29*t)*Math.sin(2*skin)
@@ -299,6 +310,7 @@ export class LevelAudio {
     this.voices.perfect.mute(now);
     this.voices.spring.mute(now);
     this.voices.boost.mute(now);
+    this.voices.crumble.mute(now);
     this.voices.portal.mute(now);
     this.voices.dead.mute(now);
     this.voices.clear.mute(now);

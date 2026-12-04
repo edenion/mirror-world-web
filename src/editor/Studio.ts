@@ -1,4 +1,6 @@
 import { Track } from '@core/chart/Track';
+import { periodOf, spikeUp, spikeWarning, surfaceY } from '@core/physics/Mechanisms';
+import { ELEVATION_STEP } from '@core/physics/Kinematics';
 import type { ChartData, ChartEventData, TileData } from '@schema/chart.schema';
 import { ChartDraft, snapBeat, validateChart } from './model/ChartDraft';
 import { Timeline } from './Timeline';
@@ -56,6 +58,26 @@ export async function openStudio(): Promise<void> {
   options(combo('tile'), tileKeys.map(key => [key,tiles[key]]));
   options(combo('event-type'), eventKeys.map(key => [key,events[key]]));
   const metadata = ['title','bpm','offset','difficulty','length'];
+  const period = field('period'), phase = field('phase'), cycle = el('cycle');
+  const previewBox = el('device-preview'), deviceState = el('device-state'), travel = el<HTMLMeterElement>('travel');
+  const device: TileData = { beat: 0, type: 'normal', elevation: 0 };
+  function paintDevice(beat: number): void {
+    if (previewBox.hidden) return;
+    const text = device.type === 'fragile' ? '起跳后碎裂' : device.type === 'elevator' ? '台面行程'
+      : spikeUp(device,beat) ? '已弹出 · 致命' : spikeWarning(device,beat) > 0 ? '即将弹出' : '已缩回 · 安全';
+    if (deviceState.textContent !== text) deviceState.textContent = text;
+    if (!travel.hidden) travel.value = surfaceY(device,beat) / ELEVATION_STEP;
+  }
+  function deviceFields(): void {
+    device.type = combo('tile').value as TileData['type'];
+    const timed = device.type === 'pulse_spike' || device.type === 'elevator';
+    cycle.hidden = !timed;
+    previewBox.hidden = !timed && device.type !== 'fragile';
+    travel.hidden = device.type !== 'elevator';
+    device.periodBeats = Math.max(1, period.valueAsNumber || 1);
+    device.phaseBeats = phase.valueAsNumber || 0;
+    paintDevice(transport.clock.secondsToBeat(transport.position - transport.offset));
+  }
   for (const id of metadata) el<HTMLInputElement>(id).required = true;
 
   function summary(): void {
@@ -69,6 +91,7 @@ export async function openStudio(): Promise<void> {
   function paintTime(): void {
     const sec = transport.position;
     timeline.cursor(sec);
+    paintDevice(transport.clock.secondsToBeat(sec - transport.offset));
     const t = Math.floor(Math.abs(sec)*100);
     const positive = sec >= 0 || t === 0;
     if (timeSign.hidden !== positive) timeSign.hidden = positive;
@@ -148,6 +171,8 @@ export async function openStudio(): Promise<void> {
     for (const pane of studio.querySelectorAll<HTMLElement>('[data-pane]')) pane.hidden = pane.dataset.pane !== lane;
     const tile = draft.data.tiles[selected];
     combo('tile').value = tile.type; field('elevation').value = String(tile.elevation);
+    period.value = String(periodOf(tile)); phase.value = String(tile.phaseBeats ?? 0);
+    deviceFields();
     options(eventList,[['','＋ 新事件'],...draft.data.events.map((e,i): [string,string] => [String(i),'第 '+e.beat+' 拍 · '+events[e.type]])]);
     options(tempoList,[['','＋ 新变速点'],...draft.data.timingPoints.map((p): [string,string] => [String(p.beat),'第 '+p.beat+' 拍 · '+p.bpm+' BPM'])]);
     eventFields(draft.data.events.find(e => e.beat === selected));
@@ -245,7 +270,12 @@ export async function openStudio(): Promise<void> {
     'zoom-in': () => timeline.setZoom(timeline.zoom*1.4),
     'zoom-out': () => timeline.setZoom(timeline.zoom/1.4),
     'test-zero': () => preview(0), 'test-here': () => preview(selected),
-    tile: () => { draft.setTile(selected,combo('tile').value as TileData['type'],number(field('elevation'),'tiles.elevation')); changed(draft.data.meta.audioUrl.startsWith('synth:')); },
+    tile: () => {
+      draft.setTile(selected,device.type,number(field('elevation'),'tiles.elevation'),
+        cycle.hidden ? undefined : number(period,'tiles['+selected+'].periodBeats'),
+        cycle.hidden ? undefined : number(phase,'tiles['+selected+'].phaseBeats'));
+      changed(draft.data.meta.audioUrl.startsWith('synth:'));
+    },
     insert: () => { draft.spliceBeat(selected,true); changed(true); },
     'delete-tile': () => { draft.spliceBeat(selected,false); changed(true); },
     event: () => {
@@ -287,6 +317,15 @@ export async function openStudio(): Promise<void> {
     const type = combo('event-type').value as ChartEventData['type'];
     eventParams(type,eventDefaults(type));
   });
+  combo('tile').addEventListener('change', () => {
+    const tile = draft.data.tiles[selected];
+    const type = combo('tile').value as TileData['type'];
+    period.value = String(periodOf(type === tile.type ? tile : { ...tile, type, periodBeats: undefined }));
+    phase.value = String(type === tile.type ? tile.phaseBeats ?? 0 : 0);
+    deviceFields();
+  });
+  period.addEventListener('input',deviceFields);
+  phase.addEventListener('input',deviceFields);
   eventList.addEventListener('change',() => {
     const event = eventList.value === '' ? undefined : draft.data.events[Number(eventList.value)];
     if (event) go(event.beat);
@@ -320,7 +359,7 @@ export async function openStudio(): Promise<void> {
       e.preventDefault(); go(Math.max(0,Math.min(draft.lastBeat,selected + (e.code === 'ArrowRight' ? 1 : -1)))); return;
     }
     if (!recording || !transport.playing) return;
-    const tile = /^Digit[1-5]$/.test(e.code) ? tileKeys[Number(e.code.slice(-1))-1] : undefined;
+    const tile = /^Digit[1-8]$/.test(e.code) ? tileKeys[Number(e.code.slice(-1))-1] : undefined;
     const type = ({KeyQ:'mirror_flip',KeyW:'camera_angle',KeyE:'color_theme',KeyR:'ripple_pulse'} as const)[e.code as 'KeyQ'];
     if (!tile && !type) return;
     e.preventDefault();
@@ -331,7 +370,10 @@ export async function openStudio(): Promise<void> {
     }
     selected = timeline.selection = beat;
     if (tile) {
-      lane = 'tiles'; draft.setTile(selected,tile,draft.data.tiles[selected].elevation);
+      lane = 'tiles';
+      const timed = !cycle.hidden && device.type === tile;
+      draft.setTile(selected,tile,draft.data.tiles[selected].elevation,
+        timed ? device.periodBeats : undefined, timed ? device.phaseBeats : undefined);
       pendingAccents = draft.data.meta.audioUrl.startsWith('synth:');
     }
     else { lane = 'events'; draft.putEvent({type,beat:selected,durationBeats:1,params:eventDefaults(type)}); }

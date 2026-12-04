@@ -29,6 +29,13 @@
       <div data-pane="tiles" class="edit-pane">
         <label>地块类型<select data-id="tile"></select></label>
         <label>台阶高度<input data-id="elevation" type="number" min="0" step="1" value="0"></label>
+        <div class="field-pair" data-id="cycle" hidden>
+          <label>周期（拍）<input data-id="period" type="number" min="1" step="any" required></label>
+          <label>相位延迟（拍）<input data-id="phase" type="number" step="any" required></label>
+        </div>
+        <div class="mechanism-preview" data-id="device-preview" hidden>
+          <span>播放头预览</span><b data-id="device-state"></b><meter data-id="travel" min="0" max="1" aria-label="升降台行程"></meter>
+        </div>
         <button class="apply" data-action="tile">应用地形</button>
         <div class="insert-actions"><button data-action="insert">插入一拍</button><button data-action="delete-tile">删除此拍</button></div>
       </div>
@@ -55,6 +62,6 @@
       <label>地块数<input data-id="length" type="number" min="1" step="1"></label>
     </div>
   </section>
-  <footer class="studio-foot"><details><summary>录制快捷键</summary><p>先开启录制并播放。1 平台、2 尖刺、3 断层、4 弹簧、5 传送门；Q 镜面翻转、W 镜头角度、E 色彩主题、R 涟漪。空格播放或暂停，方向键逐拍定位。</p></details><output data-id="status" role="status" aria-live="polite">就绪</output></footer>
+  <footer class="studio-foot"><details><summary>录制快捷键</summary><p>先开启录制并播放。1 平台、2 尖刺、3 断层、4 弹簧、5 传送门、6 伸缩尖刺、7 升降台、8 碎裂台。Q 镜面翻转、W 镜头角度、E 色彩主题、R 涟漪。空格播放或暂停，方向键逐拍定位。</p></details><output data-id="status" role="status" aria-live="polite">就绪</output></footer>
   <input type="file" hidden data-id="json-file" accept=".json,application/json"><input type="file" hidden data-id="audio-file" accept=".ogg,.mp3,.wav,audio/ogg,audio/mpeg,audio/wav,audio/x-wav">
 </div>

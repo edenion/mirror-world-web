@@ -4,8 +4,28 @@ import type { Scene } from '@babylonjs/core/scene';
 
 export const MIRROR_Y = -1.18;
 
-// Only the depth axis bends. The playable width, surface height and beat centers stay exact.
-export function trackZ(x: number): number { return 2.45*Math.sin(x*0.17) + 0.52*Math.sin(x*0.095); }
+// Parameterize by distance travelled: even at the tightest bend two metres still equal one beat.
+const WAVELENGTH = 52;
+const STEPS = 512;
+const ds = WAVELENGTH / STEPS;
+const centerX = new Float64Array(STEPS + 1), centerZ = new Float64Array(STEPS + 1);
+export function trackHeading(distance: number): number {
+  return 1.02 * Math.sin(distance * (2 * Math.PI / WAVELENGTH));
+}
+for (let i = 0; i < STEPS; i++) {
+  const heading = trackHeading((i + 0.5) * ds);
+  centerX[i+1] = centerX[i] + ds * Math.cos(heading);
+  centerZ[i+1] = centerZ[i] + ds * Math.sin(heading);
+}
+centerZ[STEPS] = 0;
+function coordinate(distance: number, axis: Float64Array): number {
+  const lap = Math.floor(distance / WAVELENGTH);
+  const sample = (distance - lap * WAVELENGTH) / ds;
+  const i = Math.min(STEPS - 1, Math.floor(sample));
+  return lap * axis[STEPS] + axis[i] + (axis[i+1] - axis[i]) * (sample - i);
+}
+export function trackX(distance: number): number { return coordinate(distance, centerX); }
+export function trackZ(distance: number): number { return coordinate(distance, centerZ); }
 
 /** Change only the emissive uniform so beat pulses can share a frozen material variant. */
 export function setEmission(material: PBRMaterial | StandardMaterial, r: number, g: number, b: number): void {

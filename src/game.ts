@@ -1,7 +1,7 @@
 import { AudioManager } from '@audio/AudioManager';
 import type { LevelAudio } from '@audio/LevelAudio';
 import { synthOrigin } from '@audio/LevelAudio';
-import { JUDGE_WINDOW_MS } from '@core/judge/JudgeSystem';
+import { windowsFor } from '@core/judge/JudgeSystem';
 import { Track } from '@core/chart/Track';
 import { AudioClock } from '@core/clock/AudioClock';
 import { GameState } from '@core/fsm/GameState';
@@ -19,6 +19,7 @@ let crownSelected = false;
 const levels = [
   {slug:'demo-01', title:'镜面脉冲'},
   {slug:'demo-02', title:'折光夜行'},
+  {slug:'demo-03', title:'镜渊螺旋'},
 ] as const;
 type Level = typeof levels[number];
 
@@ -67,9 +68,11 @@ async function openLevel(level: Level, test?: Playtest, loaded?: Track): Promise
   let graphics: GameGraphics | undefined, loading: Promise<GameGraphics> | undefined;
   let music: LevelAudio | undefined;
   const game = new GameRun(track,clock,cue,(b,g,c) => diagnostics?.onJudgment?.(b,g,c),new ReplayRecorder(queueMicrotask));
+  game.setMenuMode(prefs.mode);
   const diagnostics = import.meta.env.DEV || query.get('stats') === '1' ? {
     onJudgment: undefined as JudgmentListener | undefined,
-    snapshot: () => ({...game.view, totals:{...game.totals}, replaying:game.replaying, seed, offsetMs:clock.userOffsetMs}),
+    snapshot: () => ({...game.view, brokenTiles:Array.from(game.view.brokenTiles), totals:{...game.totals},
+      replaying:game.replaying, seed, offsetMs:clock.userOffsetMs}),
     export: () => game.exportReplay(),
   } : undefined;
   if (diagnostics) Object.assign(window,{mirrorReplay:diagnostics});
@@ -91,7 +94,7 @@ async function openLevel(level: Level, test?: Playtest, loaded?: Track): Promise
       }
       redraw = true;
     } finally { switching = false; }
-  }, events.signal);
+  }, events.signal, mode => { game.setMenuMode(mode); redraw = true; });
 
   function result(): void {
     if (!events.signal.aborted && (game.view.state === GameState.Dead || game.view.state === GameState.Clear)) {
@@ -185,14 +188,15 @@ async function openLevel(level: Level, test?: Playtest, loaded?: Track): Promise
       downbeatSec = count ? when : 0;
       music.start(when,fileSec,count,countPeriod);
       clock.start(when-fileSec);
-      firstInputSec = count ? clock.getContextTimeAtBeat(beat)-JUDGE_WINDOW_MS.INPUT_BUFFER/1000 : 0;
+      const mode = replay?.mode ?? (resuming ? game.view.mode : prefs.mode);
+      firstInputSec = count ? clock.getContextTimeAtBeat(beat)-windowsFor(mode).INPUT_BUFFER/1000 : 0;
       if (resuming) game.resume();
       else {
         terminalTime = -1; finalEffectBeat = 0;
         seed = replay?.seed ?? crypto.getRandomValues(seedWord)[0];
         graphics!.world.reset(seed);
         if (replay) game.playReplay(replay);
-        else game.restart(startBeat,seed);
+        else game.restart(startBeat,seed,mode);
       }
       acceptingFromMs = performance.now();
       hud.update(game.view);

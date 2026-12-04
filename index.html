@@ -48,6 +48,10 @@
     <button type="button" id="exit-test" hidden>返回编辑</button>
     <dialog id="settings" aria-labelledby="settings-title">
       <div class="settings-head"><h2 id="settings-title">设置</h2><button id="close-settings" type="button" autofocus>完成</button></div>
+      <section><div class="settings-heading"><label for="play-mode">挑战模式</label>
+        <select id="play-mode" aria-describedby="mode-detail"><option value="standard">标准</option><option value="hardcore">硬核</option></select></div>
+        <p id="mode-detail"></p>
+      </section>
       <section aria-labelledby="cal-title">
         <div class="settings-heading"><h3 id="cal-title">节拍校准</h3><span>120 BPM</span></div>
         <p>听到鼓点时点按圆盘或按空格，连续跟拍 8 次。</p>

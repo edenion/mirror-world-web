@@ -1,4 +1,5 @@
 import type { AudioClock } from '../clock/AudioClock';
+import type { PlayMode } from '@schema/mode.schema';
 
 export type JudgeResult = 'PERFECT' | 'GOOD' | 'MISS';
 
@@ -9,10 +10,16 @@ export const JUDGE_WINDOW_MS = {
   INPUT_BUFFER: GOOD_MS,
 } as const;
 
-export function evaluateTimingDelta(deltaMs: number): JudgeResult {
+const hardcore = { PERFECT: 35, GOOD: 70, INPUT_BUFFER: 70 } as const;
+export function windowsFor(mode: PlayMode) {
+  return mode === 'hardcore' ? hardcore : JUDGE_WINDOW_MS;
+}
+
+export function evaluateTimingDelta(deltaMs: number, mode: PlayMode = 'standard'): JudgeResult {
   const abs = Math.abs(deltaMs);
-  if (abs <= JUDGE_WINDOW_MS.PERFECT) return 'PERFECT';
-  if (abs <= JUDGE_WINDOW_MS.GOOD) return 'GOOD';
+  const limits = windowsFor(mode);
+  if (abs <= limits.PERFECT) return 'PERFECT';
+  if (abs <= limits.GOOD) return 'GOOD';
   return 'MISS';
 }
 
@@ -32,6 +39,6 @@ export function timingDeltaMs(clock: AudioClock, inputTimeSec: number, beat: num
   return Math.round((inputTimeSec - clock.getContextTimeAtBeat(beat)) * 1e9) / 1e6;
 }
 
-export function judgeInput(clock: AudioClock, inputTimeSec: number): JudgeResult {
-  return evaluateTimingDelta(timingDeltaMs(clock, inputTimeSec, nearestBeat(clock, inputTimeSec)));
+export function judgeInput(clock: AudioClock, inputTimeSec: number, mode: PlayMode = 'standard'): JudgeResult {
+  return evaluateTimingDelta(timingDeltaMs(clock, inputTimeSec, nearestBeat(clock, inputTimeSec)), mode);
 }

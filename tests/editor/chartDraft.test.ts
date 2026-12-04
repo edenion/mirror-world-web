@@ -7,6 +7,17 @@ import { GameState } from '@core/fsm/GameState';
 import { TILE_SPACING } from '@core/physics/Kinematics';
 
 describe('studio authoring', () => {
+  it('preserves phase and fractional periods through editing and identifies the beat of invalid mechanism fields', () => {
+    const d = ChartDraft.create('moving',6);
+    d.setTile(1,'pulse_spike',1,2.5,-0.25); d.setTile(2,'elevator',0,4,1.5); d.setTile(3,'fragile',1);
+    d.spliceBeat(1,true);
+    const next = ChartDraft.import(d.export());
+    expect(next.data.tiles).toEqual(d.data.tiles);
+    next.setTile(2,'pulse_spike',0,0.5);
+    expect(()=>next.export()).toThrow(/tiles\[2\].periodBeats.*第 2 拍/);
+    next.setTile(2,'normal',0,2); expect(()=>next.export()).toThrow(/periodBeats/);
+    next.setTile(2,'fragile',0); expect(ChartDraft.import(next.export()).data.tiles[2]).toEqual({beat:2,type:'fragile',elevation:0});
+  });
   it('round-trips all tracks including fractional keys, metadata and unknown event parameters', () => {
     const draft = ChartDraft.create('fresh',6);
     draft.setTile(1,'spike',0); draft.setTile(2,'spring',0); draft.setTile(3,'gap',0); draft.setTile(4,'portal',1);

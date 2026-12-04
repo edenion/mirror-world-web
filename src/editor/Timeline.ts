@@ -1,9 +1,12 @@
 import type { ChartData, ChartEventData, TileData } from '@schema/chart.schema';
+import { spikeUp, surfaceY } from '@core/physics/Mechanisms';
+import { ELEVATION_STEP } from '@core/physics/Kinematics';
 import type { Transport } from './Transport';
 import { events, tiles, type Lane } from './labels';
 
 const HEIGHT = 276, WAVE = 123, TERRAIN = 185, EVENTS = 236;
-const colors: Record<TileData['type'], string> = { normal: '#91bacb', spike: '#fb9789', gap: '#6f828f', spring: '#a3e1ae', portal: '#bea5f8' };
+const colors: Record<TileData['type'], string> = { normal: '#91bacb', spike: '#fb9789', gap: '#6f828f', spring: '#a3e1ae', portal: '#bea5f8',
+  pulse_spike: '#ff646f', elevator: '#61e3d7', fragile: '#e4b6fd' };
 export class Timeline {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly marker: CanvasRenderingContext2D;
@@ -171,6 +174,16 @@ export class Timeline {
       if (t.type === 'gap') { for (let dx=0; dx<width; dx+=7) c.fillRect(x+dx,y,3,2); }
       else if (t.type === 'spike') {
         c.beginPath(); c.moveTo(x,y+3); c.lineTo(x+width/2,y-14); c.lineTo(x+width,y+3); c.fill();
+      } else if (t.type === 'elevator' || t.type === 'pulse_spike') {
+        for (let dx = 0; dx < width; dx += 2) {
+          const time = i + dx / width;
+          const lift = t.type === 'elevator' ? surfaceY(t,time)/ELEVATION_STEP - t.elevation : Number(spikeUp(t,time));
+          c.fillRect(x+dx,y-10*lift,2,3);
+        }
+        if (width > 36) c.fillText(tiles[t.type],x,y-15);
+      } else if (t.type === 'fragile') {
+        c.fillRect(x,y,width*0.48,5); c.fillRect(x+width*0.52,y+1,width*0.48,5);
+        if (width > 28) c.fillText(tiles[t.type],x,y-4);
       } else {
         c.fillRect(x,y,width,5);
         if (t.type !== 'normal' && width>24) c.fillText(tiles[t.type],x,y-4);

@@ -81,7 +81,7 @@ export class HudController {
     const opening = track.tiles.slice(startBeat,startBeat+5);
     const safeIntro = opening.length === 5 && opening.every(t => t.type === 'normal' && t.elevation === opening[0].elevation);
     this.openingHint = (safeIntro ? '先听四拍，小墨点会自己跳。' : '小墨点随鼓点前进。') +
-      '金环收拢到内圈时，轻触、按空格或 ↑ 大跳。';
+      '在障碍前一拍轻触、按空格或 ↑ 大跳。';
     this.restartHint = '轻触任意位置或按空格，从第 ' + startBeat + ' 拍重新开始。';
     this.comboText = Array.from({ length: 2 * track.tiles.length + 1 }, (_, i) => String(i));
     this.overlay.querySelector('#track-name')!.textContent = track.data.meta.title + ' · ' + track.lastBeat + ' 拍';

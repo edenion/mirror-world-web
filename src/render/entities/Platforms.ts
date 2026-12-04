@@ -8,11 +8,13 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Track } from '@core/chart/Track';
 import { SPIKE_HEIGHT, SPIKE_RADIUS, TILE_WIDTH } from '@core/physics/Flight';
+import { spikeUp, spikeWarning, surfaceY } from '@core/physics/Mechanisms';
 import { ELEVATION_STEP, TILE_SPACING } from '@core/physics/Kinematics';
-import { MIRROR_Y, setEmission, surface, trackZ } from './Space';
+import { MIRROR_Y, setEmission, surface, trackHeading, trackX, trackZ } from './Space';
 
 const WINDOW = 36;
 const DECK_DEPTH = 2.1;
+const SHARDS = 4;
 
 /** An eight-sided slab with cut corners and a bevel on both faces. Top is exactly y=0. */
 function slab(name: string, scene: Scene, seam = false): Mesh {
@@ -113,6 +115,7 @@ export class Platforms {
   private readonly deckSlots = new Int16Array(WINDOW);
   private readonly springSlots = new Int16Array(WINDOW);
   private windowStart = -1;
+  private dynamicWindow = false;
   private lastDip = 0;
   private lastLanding = -1;
   private lastHit = -1;
@@ -144,7 +147,16 @@ export class Platforms {
     amber.backFaceCulling = false;
     amber.emissiveColor.set(1.5,0.74,0.19);
     mark.material = amber;
-    this.deck = new InstanceBatch(deck,WINDOW,symmetry,true);
+    // Each fragile deck consists of two separately falling halves in the same draw.
+    let fragile = 0, mostFragile = 0;
+    for (let i = 0; i < track.tiles.length; i++) {
+      if (track.tiles[i].type === 'fragile') fragile++;
+      if (i >= WINDOW && track.tiles[i-WINDOW].type === 'fragile') fragile--;
+      mostFragile = Math.max(mostFragile,fragile);
+    }
+    // Debris lives less than a beat; only one departed tile can own this stock at a time.
+    this.deck = new InstanceBatch(deck,WINDOW + mostFragile + (mostFragile ? SHARDS : 0),symmetry,true);
+    this.deck.enableColors();
     this.stems = new InstanceBatch(stem,WINDOW,symmetry,true);
     this.spikes = new InstanceBatch(spike,WINDOW,symmetry);
     this.springs = new InstanceBatch(mark,WINDOW,symmetry,true);
@@ -152,12 +164,14 @@ export class Platforms {
     this.update(0,-1,0);
   }
 
-  update(beat: number, hit: number, theme: number, land = -1, warning = 0, perfect = -1, inner = 0): void {
+  update(beat: number, hit: number, theme: number, land = -1, warning = 0, perfect = -1, inner = 0,
+    broken?: ArrayLike<number>, poseBeat = beat): void {
     const start = Math.max(0,Math.floor(beat/8)*8-10);
-    const spring = land >= 0 && this.track.tiles[land]?.type === 'spring';
+    const landedType = this.track.tiles[land]?.type;
+    const spring = landedType === 'spring';
     const age = (beat-land)/(spring ? 0.76 : 0.49);
     let dip = 0;
-    if (land >= 0 && age >= 0 && age < 1) {
+    if (land >= 0 && age >= 0 && age < 1 && landedType !== 'elevator' && landedType !== 'fragile' && landedType !== 'pulse_spike') {
       dip = spring ? -0.43*Math.sin(2*Math.PI*age)*Math.exp(-2.8*age)*(1-age)
         : -0.15*Math.sin(age*Math.PI)*(1-age)**2;
     }
@@ -166,38 +180,27 @@ export class Platforms {
     const newWindow = start !== this.windowStart;
     if (newWindow) {
       this.windowStart = start;
-      this.deckSlots.fill(-1);
-      this.springSlots.fill(-1);
-      this.deck.count = this.stems.count = this.spikes.count = this.springs.count = 0;
-      const end = Math.min(start+WINDOW,this.track.tiles.length);
-      for (let i=start;i<end;i++) {
-        const tile = this.track.tiles[i];
-        if (tile.type === 'gap') continue;
-        const x = i*TILE_SPACING, z = trackZ(x), y = tile.elevation*ELEVATION_STEP;
-        this.deckSlots[i-start] = this.deck.count;
-        this.deck.add(x,y,z,1,0.39,1);
-        const height = y-0.36-MIRROR_Y;
-        this.stems.add(x,MIRROR_Y+height/2,z,1,height,1);
-        if (tile.type === 'spike') this.spikes.add(x,y+SPIKE_HEIGHT/2,z,1,1,1);
-        if (tile.type === 'spring') {
-          this.springSlots[i-start] = this.springs.count;
-          this.springs.add(x,y+0.012,z,1,1,1);
-        }
+      this.dynamicWindow = false;
+      for (let i = start; i < Math.min(start+WINDOW,this.track.tiles.length); i++) {
+        const type = this.track.tiles[i].type;
+        if (type === 'pulse_spike' || type === 'elevator' || type === 'fragile') { this.dynamicWindow = true; break; }
       }
-      this.deck.upload(); this.stems.upload(); this.spikes.upload(); this.springs.upload();
     }
-    if (!newWindow && land !== this.lastLanding && this.lastDip !== 0) this.recoil(this.lastLanding,0);
-    if ((moved || newWindow) && (dip !== 0 || this.lastDip !== 0)) this.recoil(land,dip);
+    if (newWindow || this.dynamicWindow) this.layout(beat,poseBeat,land,dip,broken);
+    else {
+      if (land !== this.lastLanding && this.lastDip !== 0) this.recoil(this.lastLanding,0);
+      if (moved && (dip !== 0 || this.lastDip !== 0)) this.recoil(land,dip);
+    }
     this.lastDip = dip;
     this.lastLanding = land;
     const pulse = hit < 0 ? 0 : Math.max(0,1-(beat-hit)/0.94);
-    const visibleHit = pulse > 0 ? hit : -1;
-    if (visibleHit !== this.lastHit || (visibleHit >= 0 && moved)) {
+    const visibleHit = pulse > 0 && !broken?.[hit] ? hit : -1;
+    if (visibleHit !== this.lastHit || (visibleHit >= 0 && (moved || this.dynamicWindow))) {
       this.lastHit = visibleHit;
       this.lit.count = 0;
       if (visibleHit >= 0) {
-        const x = hit*TILE_SPACING, y = this.track.tiles[hit].elevation*ELEVATION_STEP;
-        this.lit.add(x,y-0.16+(land === hit ? dip : 0),trackZ(x),1.034,0.13,1.034);
+        const x = hit*TILE_SPACING, y = surfaceY(this.track.tiles[hit],poseBeat);
+        this.lit.add(trackX(x),y-0.16+(land === hit ? dip : 0),trackZ(x),1.034,0.13,1.034,trackHeading(x));
       }
       this.lit.upload();
     }
@@ -205,6 +208,63 @@ export class Platforms {
     setEmission(this.glow,(0.46+theme)*gain,3.7*gain,4.3*gain);
     setEmission(this.ice,0.06+theme*0.33+warning*1.6+inner*1.25,0.67-theme*0.44-warning*0.15+inner*0.13,
       0.76+theme*0.27-warning*0.48+inner*0.33);
+  }
+
+  private layout(effectBeat: number, beat: number, land: number, dip: number, broken?: ArrayLike<number>): void {
+    const start = this.windowStart;
+    this.deckSlots.fill(-1);
+    this.springSlots.fill(-1);
+    this.deck.count = this.stems.count = this.spikes.count = this.springs.count = 0;
+    for (let i = start; i < Math.min(start+WINDOW,this.track.tiles.length); i++) {
+      const tile = this.track.tiles[i];
+      if (tile.type === 'gap') continue;
+      const d = i*TILE_SPACING, x = trackX(d), z = trackZ(d), heading = trackHeading(d);
+      const y = surfaceY(tile,beat) + (i === land ? dip : 0);
+      this.deckSlots[i-start] = this.deck.count;
+      if (tile.type === 'fragile') {
+        const age = broken?.[i] ? Math.max(0,effectBeat-i) : 0;
+        if (age > 0.92) continue;
+        this.fracture(x,y,z,heading,age);
+        if (age > 0) continue;
+      } else {
+        this.deck.addTinted(x,y,z,1,0.39,1,1,1,1,false,heading);
+      }
+      const height = y-0.36-MIRROR_Y;
+      this.stems.add(x,MIRROR_Y+height/2,z,1,height,1,heading);
+      if (tile.type === 'spike' || tile.type === 'pulse_spike') {
+        const tremor = tile.type === 'pulse_spike' ? spikeWarning(tile,beat)*Math.sin(beat*75) : 0;
+        const extension = spikeUp(tile,beat) ? 1 : 0.04 + 0.025*tremor;
+        this.spikes.add(x,y+SPIKE_HEIGHT*extension/2,z,1,extension,1,heading);
+      }
+      if (tile.type === 'spring') {
+        this.springSlots[i-start] = this.springs.count;
+        this.springs.add(x,y+0.012,z,1,1+(i === land ? dip/0.86 : 0),1,heading);
+      }
+    }
+    this.deck.upload(); this.stems.upload(); this.spikes.upload(); this.springs.upload();
+  }
+
+  private fracture(x: number, y: number, z: number, heading: number, age: number): void {
+    const c = Math.cos(heading), s = Math.sin(heading);
+    for (let bank = -1; bank <= 1; bank += 2) {
+      const offset = bank*(0.54+0.45*age);
+      const along = bank*0.17*age;
+      const top = y - age*age*(3.5+0.5*bank);
+      if (top <= MIRROR_Y) continue;
+      const shrink = Math.min(1,(top-MIRROR_Y)/0.39,(0.92-age)/0.24);
+      this.deck.addTinted(x+along*c-offset*s,top,z+along*s+offset*c,shrink,0.39*shrink,0.48*shrink,
+        1.9,0.73,1.65,false,heading+bank*0.8*age);
+    }
+    if (age <= 0 || age >= 0.7) return;
+    for (let j = 0; j < SHARDS; j++) {
+      const angle = heading + (j+0.5)*Math.PI/2;
+      const spread = 0.24 + (1.5+0.18*j)*age;
+      const top = y + 0.06 + (1.8+0.22*j)*age - 5.4*age*age;
+      if (top <= MIRROR_Y) continue;
+      const size = (0.15+0.015*j)*(1-age/0.7);
+      this.deck.addTinted(x+spread*Math.cos(angle),top,z+spread*Math.sin(angle),size,0.86*size,0.58*size,
+        2.1,1.25,2,false,angle+3*age);
+    }
   }
 
   private recoil(tile: number, dip: number): void {

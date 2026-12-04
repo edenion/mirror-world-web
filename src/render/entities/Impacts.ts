@@ -13,8 +13,9 @@ import type { Track } from '@core/chart/Track';
 import { GameState } from '@core/fsm/GameState';
 import type { RunSnapshot } from '@core/fsm/GameRun';
 import { PLAYER_SIZE, TILE_WIDTH } from '@core/physics/Flight';
-import { TILE_SPACING, ELEVATION_STEP } from '@core/physics/Kinematics';
-import { trackZ } from './Space';
+import { TILE_SPACING } from '@core/physics/Kinematics';
+import { surfaceY } from '@core/physics/Mechanisms';
+import { trackHeading, trackX, trackZ } from './Space';
 
 function sprite(scene: Scene, star: boolean): RawTexture {
   const n = 32, pixels = new Uint8Array(n*n*4);
@@ -113,14 +114,14 @@ export class Impacts {
   }
 
   public splash(x: number, y: number, dead: boolean): void {
-    this.inkOrigin.set(x, y + (dead ? PLAYER_SIZE/2 : 0.04), trackZ(x));
+    this.inkOrigin.set(trackX(x), y + (dead ? PLAYER_SIZE/2 : 0.04), trackZ(x));
     this.ink.minEmitPower = dead ? 1.4 : 0.68;
     this.ink.maxEmitPower = dead ? 2.1 : 1.08;
     this.ink.manualEmitCount = dead ? 56 : 16;
   }
 
   public perfect(x: number, y: number): void {
-    this.starOrigin.set(x, y + 0.16, trackZ(x));
+    this.starOrigin.set(trackX(x), y + 0.16, trackZ(x));
     this.stars.manualEmitCount = 18;
   }
 
@@ -135,12 +136,13 @@ export class Impacts {
     const index = Math.round(s.x / TILE_SPACING);
     const tile = this.track.tiles[index];
     const clearance = TILE_WIDTH/2 - Math.abs(s.x - index*TILE_SPACING);
-    this.shadow.isVisible = s.state !== GameState.Dead && tile?.type !== 'gap' && clearance > 0.035;
+    this.shadow.isVisible = s.state !== GameState.Dead && tile?.type !== 'gap' && !s.brokenTiles[index] && clearance > 0.035;
     if (!this.shadow.isVisible) return;
-    const y = tile.elevation * ELEVATION_STEP + (index === landing ? dip : 0);
+    const y = surfaceY(tile,s.beat) + (index === landing ? dip : 0);
     const height = Math.max(0, s.y - y);
     const width = Math.min(2*clearance, 0.56 + height*0.16);
-    this.shadow.position.set(s.x, y+0.008, trackZ(s.x));
+    this.shadow.position.set(trackX(s.x), y+0.008, trackZ(s.x));
+    this.shadow.rotation.y = -trackHeading(s.x);
     this.shadow.scaling.set(width, 1, width*0.87);
     this.shadowMat.alpha = 0.32 / (1 + height);
   }

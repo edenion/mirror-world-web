@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { MAX_OFFSET_MS } from '@core/clock/TapCalibration';
+import { PlayModeSchema } from './mode.schema';
 
 export const ReplaySchema = z.object({
   chartId: z.string().min(1),
+  mode: PlayModeSchema.default('standard'),
   seed: z.number().int().min(0).max(0xffffffff),
   offsetMs: z.number().finite().min(-MAX_OFFSET_MS).max(MAX_OFFSET_MS),
   inputs: z.array(z.object({ beatTime: z.number().finite(), action: z.enum(['JUMP', 'START']),

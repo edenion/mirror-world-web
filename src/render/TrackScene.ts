@@ -6,7 +6,8 @@ import { Scene } from '@babylonjs/core/scene';
 import type { Track } from '@core/chart/Track';
 import type { RunCue, RunSnapshot } from '@core/fsm/GameRun';
 import { GameState } from '@core/fsm/GameState';
-import { ELEVATION_STEP, TILE_SPACING } from '@core/physics/Kinematics';
+import { TILE_SPACING } from '@core/physics/Kinematics';
+import { surfaceY } from '@core/physics/Mechanisms';
 import { ShowTrack } from './ShowTrack';
 import { TrackCamera } from './camera/TrackCamera';
 import { Impacts } from './entities/Impacts';
@@ -126,7 +127,10 @@ export class TrackScene {
         break;
       case 'perfect':
         this.perfect = this.hit;
-        this.impacts.perfect(this.hit*TILE_SPACING, this.track.tiles[this.hit].elevation*ELEVATION_STEP);
+        this.impacts.perfect(this.hit*TILE_SPACING, surfaceY(this.track.tiles[this.hit],s.beat));
+        break;
+      case 'crumble':
+        this.impacts.splash(s.x,s.y-0.12,false);
         break;
       case 'boost':
         this.impacts.perfect(s.x,s.y);
@@ -175,7 +179,7 @@ export class TrackScene {
     const reduced = this.motion.matches;
     this.cameras.update(s,reduced ? 0 : side,reduced ? 0 : this.show.angle,reduced ? 1 : shakeAge);
     this.player.update(s, this.cameras.yaw);
-    this.platforms.update(effectBeat,this.hit,theme,this.landing,this.show.warning,this.perfect,inner);
+    this.platforms.update(effectBeat,this.hit,theme,this.landing,this.show.warning,this.perfect,inner,s.brokenTiles,s.beat);
     this.signals.update(s,effectBeat,this.hit,this.landing,this.platforms.dip,side,this.show.warning,reduced);
     this.floor.update(effectBeat, theme, this.show.pulseAt(s.beat), this.perfect, s.portalBeat, inner);
     this.impacts.update(s, effectBeat, this.landing, this.platforms.dip);

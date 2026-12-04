@@ -19,6 +19,9 @@ export class RenderStats {
 
   public sample(state: GameState, start: number): void {
     const calls = this.engine._drawCalls.current;
+    if (state === GameState.Playing || state === GameState.Dead || state === GameState.Clear) {
+      this.peak = Math.max(this.peak, calls);
+    }
     if (state !== GameState.Playing) { this.previous = 0; return; }
     if (this.previous) {
       const dt = start - this.previous;
@@ -27,7 +30,6 @@ export class RenderStats {
       this.time += dt;
       this.js += performance.now() - start;
       this.draws += calls;
-      this.peak = Math.max(this.peak, calls);
     }
     this.previous = start;
   }

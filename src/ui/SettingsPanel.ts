@@ -1,6 +1,7 @@
 import type { AudioManager } from '@audio/AudioManager';
 import { TapCalibration, CALIBRATION_TAPS } from '@core/clock/TapCalibration';
 import { SettingsSchema, type Settings, type Reflection } from '@schema/settings.schema';
+import type { PlayMode } from '@schema/mode.schema';
 
 const key = 'mirror-world.settings.v1';
 const pulseMap = [{ beat: 0, timeSec: 0, bpm: 120 }];
@@ -27,7 +28,7 @@ export class SettingsPanel {
 
   constructor(host: HTMLElement, readonly settings: Settings, private readonly audio: AudioManager,
     private readonly applyOffset: (ms: number) => void, applyReflection: (mode: Reflection) => Promise<void>,
-    signal: AbortSignal) {
+    signal: AbortSignal, onModeChange: (mode: PlayMode) => void) {
     this.dialog = host.querySelector('#settings')!;
     this.tapPad = this.dialog.querySelector('#tap-pad')!;
     this.startButton = this.dialog.querySelector('#calibrate')!;
@@ -40,6 +41,20 @@ export class SettingsPanel {
     this.quality.value = settings.reflection;
     this.showValue();
     const opts = { signal };
+    const mode = this.dialog.querySelector<HTMLSelectElement>('#play-mode')!;
+    const detail = this.dialog.querySelector<HTMLElement>('#mode-detail')!;
+    const describeMode = (): void => {
+      detail.textContent = (settings.mode === 'hardcore' ? '无起跳金环 · PERFECT ±35 ms / GOOD ±70 ms。'
+        : '起跳金环开启 · PERFECT ±45 ms / GOOD ±90 ms。') + '下次开局生效。';
+    };
+    mode.value = settings.mode;
+    describeMode();
+    mode.addEventListener('change', () => {
+      settings.mode = mode.value as PlayMode;
+      describeMode();
+      this.save();
+      onModeChange(settings.mode);
+    }, opts);
     this.dialog.querySelector('#close-settings')!.addEventListener('click', () => this.dialog.close(), opts);
     this.dialog.addEventListener('close', () => this.stop(), opts);
     this.startButton.addEventListener('click', () => void this.start(), opts);

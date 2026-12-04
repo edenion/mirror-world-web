@@ -4,15 +4,19 @@ import { InputRing } from '../judge/InputRing';
 import { evaluateTimingDelta, nearestChartBeat, type JudgeResult } from '../judge/JudgeSystem';
 import { ReplayRecorder, startBeatOf, type ReplayPayload } from '../replay/ReplayRecorder';
 import { Flight, type DeathReason } from '../physics/Flight';
-import { ELEVATION_STEP, TILE_SPACING } from '../physics/Kinematics';
+import { TILE_SPACING } from '../physics/Kinematics';
+import { spikeUp, surfaceY } from '../physics/Mechanisms';
+import type { PlayMode } from '@schema/mode.schema';
 import { GameState } from './GameState';
 
-export type RunCue = 'jump' | 'land' | 'spring' | 'boost' | 'portal' | 'perfect' | 'dead' | 'clear';
+export type RunCue = 'jump' | 'land' | 'spring' | 'boost' | 'portal' | 'crumble' | 'perfect' | 'dead' | 'clear';
 export type JudgmentListener = (beat: number, grade: JudgeResult, combo: number) => void;
 type TimingSide = 'EARLY' | 'LATE' | null;
 type Hit = Exclude<JudgeResult, 'MISS'>;
 
 export interface RunSnapshot {
+  mode: PlayMode;
+  brokenTiles: ArrayLike<number>;
   state: GameState;
   beat: number;
   x: number;
@@ -36,6 +40,7 @@ export class GameRun {
   private readonly frame: RunSnapshot;
   private readonly inputs = new InputRing();
   private readonly flight = new Flight();
+  private readonly broken: Uint8Array;
   private buffered: Hit | null = null;
   private bufferedSide: TimingSide = null;
   private nextCrossing = 0;
@@ -55,8 +60,9 @@ export class GameRun {
     private readonly onJudgment?: JudgmentListener,
     private readonly recorder = new ReplayRecorder()
   ) {
-    const y = track.tiles[0].elevation * ELEVATION_STEP;
-    this.frame = { state: GameState.Menu, beat: 0, x: 0, y, floorY: y, phase: 0, combo: 0, peakCombo: 0,
+    this.broken = new Uint8Array(track.tiles.length);
+    const y = surfaceY(track.tiles[0], 0);
+    this.frame = { state: GameState.Menu, mode: 'standard', brokenTiles: this.broken, beat: 0, x: 0, y, floorY: y, phase: 0, combo: 0, peakCombo: 0,
       judgment: null, timingSide: null, springBonus: false, portalBeat: -1, innerWorld: false,
       takeoffBeat: 0, landingBeat: 0, feedbackUntil: 0, death: null };
   }
@@ -64,19 +70,23 @@ export class GameRun {
   public get view(): Readonly<RunSnapshot> { return this.frame; }
   public get replaying(): boolean { return !!this.playback; }
 
-  public exportReplay(): ReplayPayload {
-    return this.playback ?? this.recorder.snapshot(this.track.data.meta.id, this.runSeed, this.initialOffset, this.entryBeat);
+  public setMenuMode(mode: PlayMode): void {
+    if (this.frame.state === GameState.Menu) this.frame.mode = mode;
   }
 
-  public restart(startBeat = 0, seed = 0): void { this.begin(startBeat, seed); }
+  public exportReplay(): ReplayPayload {
+    return this.playback ?? this.recorder.snapshot(this.track.data.meta.id, this.runSeed, this.initialOffset, this.entryBeat, this.frame.mode);
+  }
+
+  public restart(startBeat = 0, seed = 0, mode: PlayMode = 'standard'): void { this.begin(startBeat, seed, mode); }
 
   public playReplay(replay: ReplayPayload): void {
     if (replay.chartId !== this.track.data.meta.id) throw new Error('录像与谱面不匹配。');
     this.clock.setUserOffsetMs(replay.offsetMs);
-    this.begin(startBeatOf(replay), replay.seed, replay);
+    this.begin(startBeatOf(replay), replay.seed, replay.mode, replay);
   }
 
-  private begin(startBeat: number, seed: number, replay?: ReplayPayload): void {
+  private begin(startBeat: number, seed: number, mode: PlayMode, replay?: ReplayPayload): void {
     const tile = this.track.tiles[startBeat];
     if (!tile) throw new RangeError('起始拍超出谱面。');
     this.entryBeat = startBeat;
@@ -89,6 +99,8 @@ export class GameRun {
     this.recorder.reset();
     this.totals.PERFECT = this.totals.GOOD = this.totals.MISS = 0;
     const s = this.frame;
+    s.mode = mode;
+    this.broken.fill(0);
     this.inputs.clear();
     this.buffered = this.bufferedSide = null;
     this.nextCrossing = startBeat;
@@ -105,9 +117,10 @@ export class GameRun {
     s.beat = startBeat;
     s.x = startBeat * TILE_SPACING;
     s.phase = s.combo = s.peakCombo = s.feedbackUntil = 0;
-    s.y = s.floorY = tile.elevation * ELEVATION_STEP;
+    s.y = s.floorY = surfaceY(tile, startBeat);
     s.judgment = s.death = null;
-    if (tile.type === 'gap' || tile.type === 'spike') this.finish(tile.type);
+    if (tile.type === 'gap') this.finish('gap');
+    else if (spikeUp(tile, startBeat)) this.finish('spike');
     else if (this.track.lastBeat === startBeat) this.finish(null);
     else this.launch(startBeat, false);
   }
@@ -167,7 +180,7 @@ export class GameRun {
     const seconds = this.clock.beatToSeconds(inputBeat);
     const beat = nearestChartBeat(this.clock, inputBeat, seconds);
     const delta = Math.round((seconds - this.clock.beatToSeconds(beat)) / this.clock.rate * 1e9) / 1e6;
-    const grade = evaluateTimingDelta(delta);
+    const grade = evaluateTimingDelta(delta, this.frame.mode);
     const side = grade === 'PERFECT' ? null : delta < 0 ? 'EARLY' : 'LATE';
     if (grade === 'MISS') {
       this.frame.timingSide = side;
@@ -192,7 +205,7 @@ export class GameRun {
 
   private launch(beat: number, manual: boolean): void {
     const s = this.frame;
-    this.flight.launch(this.track, beat, manual, s.beat, s.y, s.beat > beat ? s.phase : 0);
+    this.flight.launch(this.track, beat, manual, s.beat, s.y, s.beat > beat ? s.phase : 0, this.broken);
     s.takeoffBeat = beat;
     s.landingBeat = this.flight.end;
   }
@@ -244,6 +257,12 @@ export class GameRun {
   }
 
   private sample(beat: number): void {
+    const start = this.flight.start;
+    if (beat > start && !this.broken[start] && this.track.tiles[start].type === 'fragile') {
+      this.broken[start] = 1;
+      this.poseAt(start);
+      this.cue?.('crumble');
+    }
     const boost = this.flight.boostAt;
     if (this.frame.beat < boost && boost <= beat) {
       this.crossPortals(boost);

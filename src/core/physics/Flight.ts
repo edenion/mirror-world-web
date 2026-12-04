@@ -1,4 +1,6 @@
 import type { Track } from '../chart/Track';
+import type { TileData } from '@schema/chart.schema';
+import { cycleBeat, periodOf, surfaceY } from './Mechanisms';
 import { BIG_JUMP_HEIGHT, CLIMB_JUMP_HEIGHT, ELEVATION_STEP, NORMAL_JUMP_HEIGHT,
   SPRING_JUMP_HEIGHT, TILE_SPACING, type KinematicSample } from './Kinematics';
 
@@ -36,14 +38,14 @@ export class Flight {
 
   /** start is the scored tile. takeoff is the possibly later instant of the impulse. */
   launch(track: Track, start: number, big: boolean, takeoff = start,
-    y = track.tiles[start].elevation * ELEVATION_STEP, phase = 0): void {
+    y = surfaceY(track.tiles[start], start), phase = 0, broken?: ArrayLike<number>): void {
     const from = track.tiles[start];
     this.start = start;
     this.takeoff = takeoff;
     this.impact = this.boostAt = Infinity;
     this.hazard = null;
     this.initialPhase = phase;
-    this.fromY = from.elevation * ELEVATION_STEP;
+    this.fromY = surfaceY(from, start);
     this.toY = this.fromY;
     this.lift = 0;
     this.end = start;
@@ -51,21 +53,25 @@ export class Flight {
 
     const next = track.tiles[start + 1];
     // Choose the landing before checking hazards. An ill-timed flat vault can land on a spike.
-    const span = big && next.elevation <= from.elevation ? 2 : 1;
+    const span = big && (broken?.[start + 1] || surfaceY(next, start + 1) <= this.fromY) ? 2 : 1;
     this.end = Math.min(start + span, track.lastBeat);
     const vault = this.end - start === 2;
     const boosted = vault && from.type === 'spring';
-    const climb = from.elevation + (boosted ? 2 : Number(big));
+    const climb = this.fromY + ELEVATION_STEP * (boosted ? 2 : Number(big));
     const landing = track.tiles[this.end];
-    if (landing.type !== 'gap' && landing.elevation <= climb) this.toY = landing.elevation * ELEVATION_STEP;
+    const missing = landing.type === 'gap' || !!broken?.[this.end];
+    const landingY = surfaceY(landing, this.end);
+    // Lifts can meet an ordinary bounce in flight. Fixed steps still need a deliberate jump.
+    const limit = !big && landing.type === 'elevator' ? this.fromY + NORMAL_JUMP_HEIGHT : climb;
+    if (!missing && landingY <= limit + 1e-9) this.toY = landingY;
 
     let peakHeight = from.type === 'spring' ? 1.22 : NORMAL_JUMP_HEIGHT;
     if (big) peakHeight = vault ? BIG_JUMP_HEIGHT : CLIMB_JUMP_HEIGHT;
     if (boosted) peakHeight = SPRING_JUMP_HEIGHT;
     // Solve the parabola through the current feet, the chosen apex, and the landing.
     // On a descent the deck drop is applied separately once the trailing edge is clear.
-    const apex = Math.max(y, this.fromY + peakHeight);
     const endHeight = Math.max(this.fromY, this.toY);
+    const apex = Math.max(y, endHeight, this.fromY + peakHeight);
     if (boosted) {
       // The spring releases a second impulse in mid-air. Both arcs meet at the identical foot position.
       this.impulseY = y;
@@ -81,29 +87,68 @@ export class Flight {
     this.descentStart = Math.max(this.end - 1 + deckReach, boosted ? this.boostAt : start);
     this.lift = y - this.floorAt(takeoff);
 
-    for (let i = start + 1; i <= this.end; i++) {
+    for (let i = start; i <= this.end; i++) {
       const tile = track.tiles[i];
-      if (tile.type === 'gap') continue;
+      if (tile.type === 'gap' || broken?.[i]) continue;
       const base = tile.elevation * ELEVATION_STEP;
       const edge = Math.max(takeoff, i - deckReach);
-      if (tile.elevation > climb || (base > this.fromY && this.yAt(edge) < base)) {
-        this.impact = edge;
-        this.hazard = 'wall';
-        return;
+      if (tile.type === 'elevator') {
+        this.contact(this.liftContact(tile, edge), 'wall');
+      } else if (i !== start && (base > climb + 1e-9 || (base > this.fromY && this.yAt(edge) < base))) {
+        this.contact(edge, 'wall');
       }
       if (tile.type === 'spike') {
-        const contact = this.spikeContact(i, base);
-        if (contact !== Infinity) {
-          this.impact = contact;
-          this.hazard = 'spike';
-          return;
-        }
+        this.contact(this.spikeContact(i, base, takeoff, this.end), 'spike');
+      } else if (tile.type === 'pulse_spike') {
+        this.contact(this.pulseContact(tile, base), 'spike');
       }
     }
-    if (landing.type === 'gap') {
-      this.impact = this.end;
-      this.hazard = 'gap';
+    if (missing) this.contact(this.end, 'gap');
+  }
+
+  private contact(beat: number, reason: DeathReason): void {
+    if (beat >= this.impact) return;
+    this.impact = beat;
+    this.hazard = reason;
+  }
+
+  /** Between lift reversals, the foot arc minus the linear deck height is concave.
+   * Check every piece (including the spring join), then solve only the first crossing. */
+  private liftContact(tile: Readonly<TileData>, left: number): number {
+    const end = Math.min(this.end, tile.beat + deckReach);
+    const half = periodOf(tile) / 2;
+    let reversal = left + (half - cycleBeat(tile, left) % half);
+    while (left < end) {
+      let right = Math.min(end, reversal);
+      if (left < this.boostAt) right = Math.min(right, this.boostAt);
+      if (left < this.descentStart) right = Math.min(right, this.descentStart);
+      if (this.yAt(left) < surfaceY(tile, left) - 1e-9) return left;
+      if (this.yAt(right) < surfaceY(tile, right) - 1e-9) {
+        for (let n = 0; n < 32; n++) {
+          const mid = (left + right) / 2;
+          if (this.yAt(mid) >= surfaceY(tile, mid)) left = mid;
+          else right = mid;
+        }
+        return right;
+      }
+      left = right;
+      if (left === reversal) reversal += half;
     }
+    return Infinity;
+  }
+
+  private pulseContact(tile: Readonly<TileData>, base: number): number {
+    const left = Math.max(this.takeoff, tile.beat - coneReach);
+    const end = Math.min(this.end, tile.beat + coneReach);
+    const period = periodOf(tile);
+    // Intersect cone contact with every live half-cycle; retraction is an open right endpoint.
+    for (let on = left - cycleBeat(tile, left); on <= end; on += period) {
+      const off = on + period / 2;
+      if (off <= left) continue;
+      const hit = this.spikeContact(tile.beat, base, Math.max(left, on), Math.min(end, off));
+      if (hit < off) return hit;
+    }
+    return Infinity;
   }
 
   private floorAt(beat: number): number {
@@ -142,15 +187,15 @@ export class Flight {
     return this.yAt(beat) - base - SPIKE_HEIGHT * Math.max(0, 1-dx/SPIKE_RADIUS);
   }
 
-  private spikeContact(center: number, base: number): number {
+  private spikeContact(center: number, base: number, from: number, end: number): number {
     // The bottom arc is concave on every linear facet of the expanded cone.
     // Testing the ends of all three facets also catches grazing or rear-face contact.
-    let left = Math.max(this.takeoff, center-coneReach);
-    if (left > Math.min(this.end, center + coneReach)) return Infinity;
+    let left = Math.max(from, center-coneReach);
+    if (left > Math.min(end, center + coneReach)) return Infinity;
     if (this.clearance(left,center,base) <= 0) return left;
     for (let face = 0; face < 3; face++) {
       const edge = face === 0 ? center-tipReach : face === 1 ? center+tipReach : center+coneReach;
-      let right = Math.min(edge, this.end);
+      let right = Math.min(edge, end);
       if (right <= left) continue;
       // The second impulse starts a new concave arc, so also test that interior boundary.
       if (left < this.boostAt && this.boostAt < right) {

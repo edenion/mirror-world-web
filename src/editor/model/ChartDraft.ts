@@ -47,8 +47,11 @@ export class ChartDraft {
 
   get lastBeat(): number { return this.data.tiles.length - 1; }
 
-  setTile(beat: number, type: TileData['type'], elevation: number): void {
-    this.data.tiles[beat] = { beat, type, elevation };
+  setTile(beat: number, type: TileData['type'], elevation: number, periodBeats?: number, phaseBeats?: number): void {
+    const tile: TileData = { beat, type, elevation };
+    if (periodBeats !== undefined) tile.periodBeats = periodBeats;
+    if (phaseBeats !== undefined) tile.phaseBeats = phaseBeats;
+    this.data.tiles[beat] = tile;
   }
 
   resize(count: number): void {

@@ -5,7 +5,7 @@ import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
 import type { Scene } from '@babylonjs/core/scene';
 import type { ChartEventData } from '@schema/chart.schema';
 import { TILE_SPACING } from '@core/physics/Kinematics';
-import { MIRROR_Y, trackZ } from '../entities/Space';
+import { MIRROR_Y, trackX, trackZ } from '../entities/Space';
 import wgsl from '../shaders/mirrorFloor.wgsl?raw';
 import glsl from '../shaders/mirrorFloor.frag?raw';
 
@@ -72,9 +72,9 @@ export class MirrorFloor {
     }
     const f = duration > 0 ? (beat - start) / duration : 1;
     const x = start*TILE_SPACING;
-    this.pulse.set(x, trackZ(x), f, start < 0 ? 0 : strength * Math.max(0, 1-f));
+    this.pulse.set(trackX(x), trackZ(x), f, start < 0 ? 0 : strength * Math.max(0, 1-f));
     this.material.setFloat('inner',inner);
     this.tone.set(0.018+theme*0.055+inner*0.11,0.045-theme*0.018-inner*0.015,0.087+theme*0.065,beat);
-    this.mesh.position.x = Math.floor(beat/16) * 16*TILE_SPACING;
+    this.mesh.position.x = trackX(Math.floor(beat/16) * 16*TILE_SPACING);
   }
 }

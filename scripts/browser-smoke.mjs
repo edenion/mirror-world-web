@@ -29,6 +29,17 @@ async function click(selector) {
   await request('/element/' + node['element-6066-11e4-a52e-4f735466cecf'] + '/click','POST',{});
 }
 const terminal = () => until('terminal collision', () => evaluate('return window.mirrorReplay?.snapshot().state === "DEAD"'));
+async function loadTape(tape) {
+  await evaluate(`
+    window.trace = [];
+    mirrorReplay.onJudgment = (beat, grade, combo) => window.trace.push([beat, grade, combo]);
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([arguments[0]], 'smoke.replay.json', {type:'application/json'}));
+    const file = document.querySelector('#replay-file');
+    file.files = transfer.files;
+    file.dispatchEvent(new Event('change'));
+  `, JSON.stringify(tape));
+}
 
 await until('WebDriver', () => request('/status'));
 await until('production files', async () => (await fetch(origin)).ok);
@@ -57,23 +68,18 @@ try {
   await until('interactive menu',()=>evaluate('return !!document.querySelector("#game-tools:not([hidden])")'));
   await click('#settings-open');
   assert.equal(await evaluate('return document.querySelector("#settings").open'),true);
+  await evaluate(`const mode=document.querySelector('#play-mode');
+    mode.value='hardcore'; mode.dispatchEvent(new Event('change'));`);
   await click('#close-settings');
   await click('#action');
   await terminal();
   assert.equal(await evaluate('return mirrorReplay.snapshot().death'),'spike');
+  assert.equal(await evaluate('return mirrorReplay.export().mode'),'hardcore');
   const bestAfterPlay = await evaluate('return document.querySelector("#level-best").textContent');
   const chart = await (await fetch(origin+'/charts/demo-01.json')).json();
   const tape = { chartId:chart.meta.id,seed:713,offsetMs:35,
     inputs:[-0.24,0.012,4.13].map(beatTime=>({beatTime,action:'JUMP'})) };
-  await evaluate(`
-    window.trace = [];
-    mirrorReplay.onJudgment = (beat, grade, combo) => window.trace.push([beat, grade, combo]);
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([arguments[0]], 'smoke.replay.json', {type:'application/json'}));
-    const file = document.querySelector('#replay-file');
-    file.files = transfer.files;
-    file.dispatchEvent(new Event('change'));
-  `, JSON.stringify(tape));
+  await loadTape(tape);
   async function readRun() {
     await until('playback started',()=>evaluate('return mirrorReplay.snapshot().state === "PLAYING"'));
     assert.equal(await evaluate('return document.activeElement.id'),'renderCanvas');
@@ -81,6 +87,7 @@ try {
     return evaluate('return {view:mirrorReplay.snapshot(),trace:window.trace}');
   }
   const first = await readRun();
+  assert.equal(first.view.mode,'standard');
   assert.deepEqual(first.trace.map(row=>row[1]),['MISS','PERFECT','GOOD','MISS']);
   assert.equal(first.view.death,'gap');
   assert.equal(first.view.beat,8);
@@ -98,8 +105,20 @@ try {
   }
   const render = await evaluate('return mirrorPerf.report()');
   await selectLevel('demo-02','demo-02');
+  await selectLevel('demo-03','demo-03');
+  await click('#action'); await terminal(); // Unlock this course's AudioContext with real input.
+  assert.equal(await evaluate('return mirrorReplay.snapshot().mode'),'hardcore');
+  const spiralTape = {chartId:'demo-03',seed:717,offsetMs:0,mode:'hardcore',
+    inputs:[{action:'START',beatTime:68}, ...[68,70,78,80,82,92].map(beatTime=>({action:'JUMP',beatTime}))]};
+  await loadTape(spiralTape);
+  await until('Spiral clear',()=>evaluate('return mirrorReplay.snapshot().state==="CLEAR"'));
+  const spiral = await evaluate(`const s=mirrorReplay.snapshot();
+    return {beat:s.beat,mode:s.mode,combo:s.combo,lastBreak:s.brokenTiles[94],trace:window.trace};`);
+  assert.equal(spiral.beat,96); assert.equal(spiral.mode,'hardcore'); assert.equal(spiral.lastBreak,1);
+  assert.deepEqual(spiral.trace.map(row=>row[1]),Array(6).fill('PERFECT'));
+  assert.equal(spiral.combo,9);
   await selectLevel('demo-01',chart.meta.id);
   assert.equal(await evaluate('return document.querySelector("#level-best").textContent'),bestAfterPlay);
   console.log(JSON.stringify({browser:created.capabilities.browserName,version:created.capabilities.browserVersion,
-    terminal:first,render}));
+    terminal:first,spiral,render}));
 } finally { await request('','DELETE'); }

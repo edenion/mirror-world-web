@@ -28,15 +28,22 @@ export class InstanceBatch {
     this.upload();
   }
 
-  add(x:number,y:number,z:number,sx:number,sy:number,sz:number): void {
+  add(x:number,y:number,z:number,sx:number,sy:number,sz:number,heading=0,upright=false): void {
     if (this.count*16 >= this.matrices.length) throw capacityError;
-    this.write(x,y,z,sx,sy,sz);
-    if (this.symmetry) this.write(x,2*MIRROR_Y-y,z,sx,-sy,sz);
+    const c = Math.cos(heading), s = Math.sin(heading);
+    this.write(x,y,z,sx,sy,sz,c,s,upright,1);
+    if (this.symmetry) this.write(x,2*MIRROR_Y-y,z,sx,sy,sz,c,s,upright,-1);
   }
 
-  private write(x:number,y:number,z:number,sx:number,sy:number,sz:number): void {
+  private write(x:number,y:number,z:number,sx:number,sy:number,sz:number,c:number,s:number,upright:boolean,up:number): void {
     const k = this.count++*16;
-    this.matrices[k] = sx; this.matrices[k+5] = sy; this.matrices[k+10] = sz;
+    this.matrices[k] = upright ? 0 : sx*c;
+    this.matrices[k+1] = upright ? sx*up : 0;
+    this.matrices[k+2] = upright ? 0 : sx*s;
+    this.matrices[k+4] = upright ? -sy*c : 0;
+    this.matrices[k+5] = upright ? 0 : sy*up;
+    this.matrices[k+6] = upright ? -sy*s : 0;
+    this.matrices[k+8] = -sz*s; this.matrices[k+10] = sz*c;
     this.matrices[k+12] = x; this.matrices[k+13] = y; this.matrices[k+14] = z;
   }
 
@@ -46,15 +53,12 @@ export class InstanceBatch {
   }
 
   /** The same profiled band can lie on a deck, stand across the lane, or form a floating column. */
-  addTinted(x:number,y:number,z:number,sx:number,sy:number,sz:number,r:number,g:number,b:number,upright=false): void {
+  addTinted(x:number,y:number,z:number,sx:number,sy:number,sz:number,r:number,g:number,b:number,upright=false,heading=0): void {
     const first = this.count;
-    this.add(x,y,z,sx,sy,sz);
+    this.add(x,y,z,sx,sy,sz,heading,upright);
     const colors = this.colors!;
     for (let slot=first; slot<this.count; slot++) {
-      const m = slot*16, k = slot*4;
-      this.matrices[m+1] = upright ? (slot === first ? sx : -sx) : 0;
-      this.matrices[m+4] = upright ? -sy : 0;
-      if (upright) this.matrices[m] = this.matrices[m+5] = 0;
+      const k = slot*4;
       colors[k] = r; colors[k+1] = g; colors[k+2] = b; colors[k+3] = 1;
     }
   }

@@ -1,5 +1,6 @@
 import { ReplaySchema, type ReplayPayload, type ReplayInputEvent } from '@schema/replay.schema';
 import type { Track } from '../chart/Track';
+import type { PlayMode } from '@schema/mode.schema';
 export type { ReplayPayload, ReplayInputEvent } from '@schema/replay.schema';
 
 export function startBeatOf(replay: ReplayPayload): number {
@@ -52,7 +53,7 @@ export class ReplayRecorder {
     this.used++;
   }
 
-  snapshot(chartId: string, seed: number, offsetMs: number, start: number): ReplayPayload {
+  snapshot(chartId: string, seed: number, offsetMs: number, start: number, mode: PlayMode = 'standard'): ReplayPayload {
     const prefix = start === 0 ? 0 : 1;
     const inputs = new Array<ReplayInputEvent>(this.used + prefix);
     if (prefix) inputs[0] = { beatTime: start, action: 'START' };
@@ -62,6 +63,6 @@ export class ReplayRecorder {
       if (page[at+1] !== input.beatTime) input.appliedBeat = page[at+1];
       inputs[i+prefix] = input;
     }
-    return { chartId, seed, offsetMs, inputs };
+    return { chartId, seed, offsetMs, mode, inputs };
   }
 }

@@ -6,7 +6,7 @@ import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { RunSnapshot } from '@core/fsm/GameRun';
 import { GameState } from '@core/fsm/GameState';
 import { PLAYER_SIZE } from '@core/physics/Flight';
-import { surface, trackZ } from './Space';
+import { surface, trackHeading, trackX, trackZ } from './Space';
 import { InstanceBatch } from './InstanceBatch';
 
 const DROPS = 8;
@@ -122,7 +122,7 @@ export class InkDot {
       const slot = (this.head-1-k+DROPS)%DROPS;
       const size = 0.28*(1-k/DROPS);
       const x = this.history[2*slot];
-      this.trail.add(x,this.history[2*slot+1],trackZ(x),size*1.18,size,size);
+      this.trail.add(trackX(x),this.history[2*slot+1],trackZ(x),size*1.18,size,size,trackHeading(x));
     }
     this.trail.upload();
   }
@@ -131,7 +131,7 @@ export class InkDot {
     const height = s.state === GameState.Menu ? 1 : jellyHeight(s.phase);
     const width = PLAYER_SIZE * 0.85 / Math.sqrt(height);
     const diameter = PLAYER_SIZE * height;
-    this.root.position.set(s.x, s.y + diameter / 2, trackZ(s.x));
+    this.root.position.set(trackX(s.x), s.y + diameter / 2, trackZ(s.x));
     this.root.scaling.set(width, diameter, width);
     this.updateTrail(s,s.y+diameter*0.47);
     const blink = Math.abs((s.beat + this.blinkOffset) % 7 - 3.5);

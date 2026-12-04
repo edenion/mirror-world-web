@@ -3,25 +3,28 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
 import { TrackCamera } from '@render/camera/TrackCamera';
-import { MIRROR_Y, trackZ } from '@render/entities/Space';
+import { MIRROR_Y, trackHeading, trackX, trackZ } from '@render/entities/Space';
+import { surfaceY } from '@core/physics/Mechanisms';
 import { Track } from '@core/chart/Track';
 import { GameRun } from '@core/fsm/GameRun';
 import { AudioClock } from '@core/clock/AudioClock';
 import { ELEVATION_STEP, TILE_SPACING } from '@core/physics/Kinematics';
 import demo from '../../public/charts/demo-01.json';
+import drive from '../../public/charts/demo-02.json';
+import spiral from '../../public/charts/demo-03.json';
 
-it('fits the player and the next six tiles after live rotation, even mid-flip', () => {
+it.each([demo,drive,spiral])('fits the player and six tangent-aligned decks after resize and mid-flip ($meta.title)', chart => {
   const engine = new NullEngine();
   try {
     let w = 390, h = 844;
     engine.getRenderWidth = () => w; engine.getRenderHeight = () => h;
-    const track = Track.parse(demo), scene = new Scene(engine);
+    const track = Track.parse(chart), scene = new Scene(engine);
     const view = new TrackCamera(scene,true);
     const run = new GameRun(track,new AudioClock({getCurrentTimeSec:()=>0}));
     const state = {...run.view};
     const distances: number[] = [];
-    let max = 0;
-    for (const size of [[390,844],[844,390],[1440,900]]) {
+    for (const size of [[390,844],[844,390],[1440,900],[360,800]]) {
+      let max = 0;
       [w,h] = size; engine.onResizeObservable.notifyObservers(engine);
       view.update(state,0,0,1);
       const distance = Vector3.Distance(view.main.position,view.main.focus);
@@ -34,7 +37,7 @@ it('fits the player and the next six tiles after live rotation, even mid-flip', 
           expect(Vector3.Distance(view.main.position,view.main.focus)).toBeCloseTo(distance,9);
           expect(view.main.fov).toBe(fov);
           const matrix=view.main.getViewMatrix(true).multiply(view.main.getProjectionMatrix(true));
-          const foot = new Vector3(state.x,state.floorY,trackZ(state.x));
+          const foot = new Vector3(trackX(state.x),state.floorY,trackZ(state.x));
           const floor = Vector3.TransformCoordinates(foot,matrix).y;
           foot.y++;
           expect(Vector3.TransformCoordinates(foot,matrix).y).toBeGreaterThan(floor);
@@ -42,19 +45,22 @@ it('fits the player and the next six tiles after live rotation, even mid-flip', 
             const pos=Vector3.TransformCoordinates(new Vector3(x,y,z),matrix);
             max=Math.max(max,Math.abs(pos.x),Math.abs(pos.y));
           };
-          project(state.x,state.y+0.62,trackZ(state.x));
+          project(trackX(state.x),state.y+0.62,trackZ(state.x));
           for(let i=Math.floor(b)+1;i<=Math.min(track.lastBeat,Math.floor(b)+6);i++){
-            const tile=track.tiles[i], x=i*TILE_SPACING, y=tile.elevation*ELEVATION_STEP;
-            for(const side of [-1,1]) for(const depth of [-1,1]) project(x+side*0.85,y,trackZ(x)+depth*1.05);
-            if(tile.type==='spike')project(x,y+1.05,trackZ(x));
+            const tile=track.tiles[i], d=i*TILE_SPACING, y=surfaceY(tile,b), heading=trackHeading(d);
+            const c=Math.cos(heading), s=Math.sin(heading);
+            for(const side of [-0.85,0.85]) for(const depth of [-1.05,1.05]) {
+              project(trackX(d)+side*c-depth*s,y,trackZ(d)+side*s+depth*c);
+            }
+            if(tile.type==='spike'||tile.type==='pulse_spike') project(trackX(d),y+1.05,trackZ(d));
           }
         }
       }
       // Compare the same fully populated, upright start view after each resize.
       view.update({...state, beat:0, x:0, y:0, floorY:0},0,0,1);
       distances.push(Vector3.Distance(view.main.position,view.main.focus));
+      expect(max,`six-beat frustum at ${w}×${h}`).toBeLessThanOrEqual(1);
     }
-    expect(max).toBeLessThanOrEqual(1);
     expect(distances[0]).toBeGreaterThan(distances[1]);
   } finally { engine.dispose(); }
 });
