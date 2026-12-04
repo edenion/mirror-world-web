@@ -49,8 +49,8 @@ export async function buildMirrorGraph(scene: Scene, cameras: TrackCamera, floor
     // Everything in this list is above the plane. Excluding the glass also prevents feedback.
     const coarse = matchMedia('(pointer: coarse)').matches;
     // Prioritize reflected terrain, threats and the player's silhouette on touch devices.
-    // The signal marker and fine details remain visible in the full-resolution main pass.
-    const reflectedDetails = new Set(['ink wake', 'spring chevrons', 'porcelain eyes', 'split mirror marker']);
+    // Thin signal bands and character details remain in the full-resolution main pass.
+    const reflectedDetails = new Set(['ink wake', 'spring chevrons', 'porcelain eyes', 'mirror signal bands']);
     const aboveGlass = (mesh: AbstractMesh) => mesh !== floor.mesh && mesh.name !== 'contact shadow'
       && !(coarse && reflectedDetails.has(mesh.name));
     const meshes = scene.meshes.filter(aboveGlass);

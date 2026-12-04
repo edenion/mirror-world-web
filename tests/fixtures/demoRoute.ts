@@ -1,5 +1,5 @@
-// Beat 4 is an intentional flat vault. Leave beat 6 alone or the next landing is the gap at 8.
+// Rest through the first four bounces. Vault at 4 and 7, with a rest between them.
 export const demoTaps = [
-  0, 4, 7, 10, 11, 16, 19, 24, 26, 27, 31,
+  4, 7, 10, 11, 16, 19, 24, 26, 27, 31,
   35, 37, 38, 40, 45, 48, 50, 52, 56, 57, 58, 62,
 ] as const;

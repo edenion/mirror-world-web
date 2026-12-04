@@ -227,13 +227,13 @@ describe('beat-driven run', () => {
   it('only a tapped spring can vault across the trench to a two-tier landing', () => {
     const track = trackOf(0,'spring','gap',2);
     const idle = setup(track);
-    idle.step(1.5); expect(idle.game.view.y).toBeCloseTo(1.05);
+    idle.step(1.5); expect(idle.game.view.y).toBeCloseTo(1.22);
     idle.step(3);
     expect(idle.game.view).toMatchObject({state:GameState.Dead,death:'gap',combo:0});
-    expect(idle.cues).toEqual(['land','dead']);
+    expect(idle.cues).toEqual(['spring','dead']);
     const tap = setup(track);
     tap.press(1,-75); tap.step(3);
-    expect(tap.game.view).toMatchObject({state:GameState.Clear,y:2.4,combo:1,judgment:'GOOD'});
+    expect(tap.game.view).toMatchObject({state:GameState.Clear,y:2.4,combo:2,judgment:'GOOD',timingSide:'EARLY'});
     const plain = setup(trackOf(0,0,'gap',2));
     plain.press(1); plain.step(3); expect(plain.game.view.death).toBe('wall');
     const stair = setup(trackOf('spring',1,'gap'));
@@ -253,10 +253,72 @@ describe('beat-driven run', () => {
     expect(game.view.state).toBe(GameState.Dead);
   });
 
+  it('opens with four complete, safe automatic landings before asking for beat four', () => {
+    const track = Track.parse(demo);
+    expect(track.tiles.slice(0,5).every(t => t.type === 'normal' && t.elevation === 0)).toBe(true);
+    const run = setup(track);
+    run.step(4);
+    expect(run.game.view).toMatchObject({beat:4,y:0,state:GameState.Playing,combo:0});
+    expect(run.cues).toEqual(['land','land','land','land']);
+    run.press(4,68); run.step(6);
+    expect(run.game.view).toMatchObject({beat:6,y:0,combo:1,judgment:'GOOD',timingSide:'LATE'});
+    run.game.restart(); run.step(6);
+    expect(run.game.view.death).toBe('spike');
+    expect(run.game.view.beat).toBeGreaterThan(4);
+  });
+
+  it.each([[-115,'MISS','EARLY'],[-70,'GOOD','EARLY'],[0,'PERFECT',null],[70,'GOOD','LATE'],[115,'MISS','LATE']] as const)(
+    'retains the signed feedback for a %+i ms tap across buffering and replay', (ms,grade,side) => {
+      const run = setup(trackOf(0,0,0,0,0));
+      run.press(1,ms); run.step(1.4);
+      expect(run.game.view).toMatchObject({judgment:grade,timingSide:side});
+      const state = { ...run.game.view };
+      run.game.playReplay(run.game.exportReplay()); run.step(1.4);
+      expect(run.game.view).toEqual(state);
+  });
+
+  it('passes portal planes in flight and on landing exactly once, even when a frame crosses both', () => {
+    const track = trackOf(0,'portal','portal',0);
+    const clock = new AudioClock({getCurrentTimeSec:()=>0});
+    clock.configure(120,0,0,[]); clock.start();
+    const log: number[][] = [];
+    const game = new GameRun(track,clock, cue => {
+      if (cue === 'portal') log.push([game.view.portalBeat,game.view.beat,game.view.y]);
+    });
+    game.restart(); game.press(0); game.update(clock.getContextTimeAtBeat(3));
+    expect(log).toEqual([[1,1,2.3],[2,2,0]]);
+    const tape = game.exportReplay();
+    log.length=0; game.playReplay(tape);
+    for (let i=0; i<=96; i++) game.update(clock.getContextTimeAtBeat(i/32));
+    expect(log).toEqual([[1,1,2.3],[2,2,0]]);
+    log.length=0; game.restart(1);
+    expect(game.view.portalBeat).toBe(-1);
+    game.update(clock.getContextTimeAtBeat(1)); game.pause(); game.resume(); game.update(clock.getContextTimeAtBeat(1));
+    expect(log).toEqual([[1,1,0]]);
+    const blocked = setup(trackOf(0,1,'portal',0)); blocked.step(3);
+    expect(blocked.cues).toEqual(['dead']); expect(blocked.game.view.portalBeat).toBe(-1);
+  });
+
+  it('joins the two spring arcs continuously and awards the bonus only once', () => {
+    const run = setup(trackOf(0,'spring','portal',2,2));
+    run.step(1); run.press(1,65);
+    const release = 1.13 + (3-1.13)*0.44;
+    run.step(release-0.001); const before = run.game.view.y;
+    run.step(release); const at = run.game.view.y;
+    run.step(release+0.001); const after = run.game.view.y;
+    expect(at).toBeCloseTo(1.48,5);
+    expect(before-at).toBeGreaterThan(0); expect(before-at).toBeLessThan(0.006);
+    expect(after-at).toBeGreaterThan(0); expect(after-at).toBeLessThan(0.006);
+    run.step(4);
+    expect(run.game.view).toMatchObject({state:GameState.Clear,combo:2,portalBeat:2});
+    expect(run.game.totals).toEqual({PERFECT:0,GOOD:1,MISS:0});
+    expect(run.cues).toEqual(['spring','jump','boost','portal','land','clear']);
+  });
+
   it('punishes a second flat vault at beat 6 and an idle spring at beat 16 in the published demo', () => {
     const track = Track.parse(demo);
     const impatient = setup(track);
-    for (const beat of [0,4,6]) impatient.press(beat);
+    for (const beat of [4,6]) impatient.press(beat);
     impatient.step(10);
     expect(impatient.game.view).toMatchObject({state:GameState.Dead,death:'gap',beat:8});
     const idleSpring = setup(track);
@@ -278,7 +340,7 @@ describe('beat-driven run', () => {
     const result = play(64);
     expect(result.state).toBe(GameState.Clear);
     expect(result.beat).toBe(track.lastBeat);
-    expect(result.combo).toBe(demoTaps.length);
+    expect(result.combo).toBe(demoTaps.length + 3);
     expect(play(0)).toEqual(result);
   });
 });

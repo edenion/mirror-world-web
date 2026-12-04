@@ -22,7 +22,7 @@ export class TrackCamera {
   private distance = 0;
   private baseYaw = 0;
   private lastAngle = NaN;
-  private lastRoll = NaN;
+  private lastSide = NaN;
   private lastBeat = NaN;
   private previousFloor = 0;
   private ground = 0;
@@ -30,7 +30,10 @@ export class TrackCamera {
 
   constructor(scene: Scene, planar: boolean) {
     this.main = new LookCamera('track camera', Vector3.Zero(), scene);
-    if (planar) this.mirror = new LookCamera('virtual eye below the glass', Vector3.Zero(), scene, false);
+    if (planar) {
+      this.mirror = new LookCamera('virtual eye below the glass', Vector3.Zero(), scene, false);
+      this.mirror.upVector.set(0, -1, 0);
+    }
     for (const camera of scene.cameras) {
       camera.mode = Camera.PERSPECTIVE_CAMERA;
       camera.minZ = 0.08;
@@ -42,7 +45,7 @@ export class TrackCamera {
       const portrait = aspect < 1;
       const fov = portrait ? 1.00 : 0.80;
       this.baseYaw = portrait ? 1.14 : 0.74;
-      this.distance = Math.max(15.6, 6.4 / (Math.tan(fov / 2) * aspect) + 3);
+      this.distance = Math.max(16.8, 6.4 / (Math.tan(fov / 2) * aspect) + 3);
       this.main.fov = fov;
       if (this.mirror) this.mirror.fov = fov;
       this.lastAngle = NaN;
@@ -54,8 +57,8 @@ export class TrackCamera {
 
   public reset(): void { this.lastBeat = NaN; }
 
-  public update(s: Readonly<RunSnapshot>, roll: number, angle: number, shakeAge: number): void {
-    if (this.lastRoll !== roll || this.lastAngle !== angle) this.orient(angle, roll);
+  public update(s: Readonly<RunSnapshot>, side: number, angle: number, shakeAge: number): void {
+    if (this.lastSide !== side || this.lastAngle !== angle) this.orient(angle, side);
     const delta = s.beat - this.lastBeat;
     if (!Number.isFinite(delta) || delta < 0) this.ground = s.floorY;
     else if (delta > 0) {
@@ -79,23 +82,14 @@ export class TrackCamera {
     }
   }
 
-  private orient(angle: number, roll: number): void {
+  private orient(angle: number, side: number): void {
     this.lastAngle = angle;
-    this.lastRoll = roll;
-    const yaw = this.baseYaw + angle, pitch = 0.49;
-    const along = Math.sin(yaw) * Math.cos(pitch), side = Math.cos(yaw) * Math.cos(pitch);
-    const rise = Math.sin(pitch), radius = Math.hypot(side, rise);
-    // Orbit the longitudinal rail axis on the upper semicircle. Both banks see the playable deck.
-    const c = Math.cos(roll), across = side * c - 0.20 * rise * Math.sin(roll);
-    const down = Math.sqrt(radius * radius - across * across);
-    this.forward.set(along, -down, across);
-    this.yaw = Math.atan2(along, across);
-    // Project the rail onto the image plane, then bank between the two mirrored horizons.
-    const bank = Math.atan2(along * rise, side) * c;
-    const cb = Math.cos(bank), sb = Math.sin(bank);
-    const up = this.main.upVector;
-    up.set(radius * sb, (across * cb + along * down * sb) / radius,
-      (down * cb - along * across * sb) / radius);
-    if (this.mirror) this.mirror.upVector.set(up.x, -up.y, up.z);
+    this.lastSide = side;
+    // Pan through the trailing view between banks. World up is fixed, including halfway across.
+    const nearYaw = this.baseYaw + angle;
+    this.yaw = nearYaw + (Math.PI - 2 * nearYaw) * side;
+    const pitch = 0.49 + 0.11 * 4 * side * (1 - side);
+    const horizontal = Math.cos(pitch);
+    this.forward.set(horizontal * Math.sin(this.yaw), -Math.sin(pitch), horizontal * Math.cos(this.yaw));
   }
 }

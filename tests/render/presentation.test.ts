@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { TrackSignals } from '@render/entities/TrackSignals';
+import { InstanceBatch } from '@render/entities/InstanceBatch';
 import { Platforms } from '@render/entities/Platforms';
 import { Camera } from '@babylonjs/core/Cameras/camera';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
@@ -27,11 +29,11 @@ describe('visual beat tracks', () => {
       { type: 'ripple_pulse', beat: 3, durationBeats: 1, params: {} },
     ]);
     show.sample(200);
-    expect(show.roll).toBeCloseTo(0);
+    expect(show.mirrorSide).toBeCloseTo(0);
     show.sample(7);
-    expect(show.roll).toBeCloseTo(Math.PI/4);
+    expect(show.mirrorSide).toBeCloseTo((1-Math.cos(Math.PI/4))/2);
     show.sample(6);
-    expect(show.roll).toBeCloseTo(Math.PI/2);
+    expect(show.mirrorSide).toBeCloseTo(0.5);
     expect(show.theme).toBe(1);
     show.sample(4);
     expect(show.angle).toBeCloseTo(Math.PI/15);
@@ -43,13 +45,41 @@ describe('visual beat tracks', () => {
 
   it('previews a flip with two distinct pulses and clears the warning on seek', () => {
     const show = new ShowTrack([{type:'mirror_flip',beat:8,durationBeats:2,params:{}}]);
-    show.sample(5.99); expect(show.warning).toBe(0); expect(show.flipBeat).toBe(8);
+    show.sample(5.99); expect(show.warning).toBe(0);
     show.sample(6); expect(show.warning).toBe(1);
     show.sample(6.75); expect(show.warning).toBeLessThan(0.5);
     show.sample(7); expect(show.warning).toBe(1);
-    show.sample(8); expect(show.warning).toBe(0); expect(show.flipBeat).toBe(8);
-    show.sample(10); expect(show.flipBeat).toBe(-1);
+    show.sample(8); expect(show.warning).toBe(0);
+    show.sample(10); expect(show.mirrorSide).toBe(1);
     show.sample(0); expect(show.warning).toBe(0);
+  });
+
+  it('closes the first takeoff ring on beat four, suppresses a skipped pad and batches the portal echoes', () => {
+    const engine = new NullEngine();
+    try {
+      const scene = new Scene(engine), track = Track.parse(demo);
+      const signals = new TrackSignals(scene,track,true);
+      const state = {...new GameRun(track,new AudioClock({getCurrentTimeSec:()=>0})).view};
+      const add = vi.spyOn(InstanceBatch.prototype,'addTinted');
+      function rings(beat: number, start: number, end: number, portal = -1, reduced = false) {
+        state.beat = beat; state.x = beat*2; state.takeoffBeat = start; state.landingBeat = end; state.portalBeat = portal;
+        add.mockClear();
+        signals.update(state,beat,-1,-1,0,0,0,reduced);
+        return add.mock.calls;
+      }
+      const aim = (b: number, start: number, end: number) => rings(b,start,end).filter(call => call[0]===8);
+      const early = aim(2.25,2,3), late = aim(3.9,3,4), onBeat = aim(4,4,5);
+      expect(early).toHaveLength(2);
+      expect(early[1][3]).toBeGreaterThan(late[1][3]);
+      expect(onBeat[1][3]).toBeCloseTo(onBeat[0][3]);
+      expect(aim(3.8,3,5)).toHaveLength(0);
+      const countBands = (portal: number,reduced: boolean) => rings(22.3,22,23,portal,reduced).length;
+      expect(countBands(22,false)-countBands(-1,false)).toBe(4);
+      expect(countBands(22,true)).toBe(countBands(-1,false));
+      expect(scene.meshes).toHaveLength(1);
+      expect(scene.meshes[0].hasThinInstances).toBe(true);
+      add.mockRestore();
+    } finally { engine.dispose(); }
   });
 
   it('recoils and restores only the struck tile and its paired reflection', () => {
@@ -105,7 +135,7 @@ describe('visual beat tracks', () => {
         game.update(clock.getContextTimeAtBeat(beat));
         const s = Object.freeze({ ...game.view });
         show.sample(beat);
-        camera.update(s, show.roll, show.angle, 1);
+        camera.update(s, show.mirrorSide, show.angle, 1);
         dot.update(s, camera.yaw);
         Vector3.TransformCoordinatesToRef(foot, body.computeWorldMatrix(true), world);
         expect(world.x).toBeCloseTo(s.x, 5);
@@ -113,7 +143,7 @@ describe('visual beat tracks', () => {
         expect(camera.mirror!.position.y + camera.main.position.y).toBeCloseTo(2*MIRROR_Y);
       }
       expect(game.view.state).toBe(GameState.Clear);
-      expect(game.view.combo).toBe(demoTaps.length);
+      expect(game.view.combo).toBe(demoTaps.length + 3);
       game.restart();
       game.update(clock.getContextTimeAtBeat(9));
       expect(game.view.death).toBe('spike');

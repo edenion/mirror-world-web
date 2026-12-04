@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { compose, synthOrigin } from '@audio/LevelAudio';
 import { AudioClock } from '@core/clock/AudioClock';
+import { Track } from '@core/chart/Track';
+import demo from '../../public/charts/demo-01.json';
 
 // Offline PCM only. No streaming or browser timer is involved in these assertions.
 function offline(rate: number): Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'> {
@@ -22,6 +24,29 @@ it('keeps the full stereo downbeat at sample zero for negative chart offsets', (
   expect(late.getChannelData(0).slice(2880,4680)).toEqual(zero.getChannelData(0).slice(0,1800));
   expect(early.getChannelData(0).slice(0,240).some(x=>Math.abs(x)>0.1)).toBe(true);
   expect(early.getChannelData(0).some((x,i)=>Math.abs(x-early.getChannelData(1)[i])>0.03)).toBe(true);
+});
+
+it('gives the demo chorus more energy than the intro while preserving output headroom', () => {
+  const track = Track.parse(demo), clock = new AudioClock({getCurrentTimeSec:()=>0});
+  clock.configure(track.data.meta.bpm,0,0,track.data.timingPoints);
+  const song = compose(offline(24000),clock,track.lastBeat,0,track.tiles);
+  const first = song.getChannelData(0), second = song.getChannelData(1);
+  let peak = 0;
+  const rms = (from: number, to: number) => {
+    const start = Math.round(clock.beatToSeconds(from)*song.sampleRate);
+    const end = Math.round(clock.beatToSeconds(to)*song.sampleRate);
+    let energy = 0;
+    for (let i=start; i<end; i++) {
+      peak = Math.max(peak,Math.abs(first[i]),Math.abs(second[i]));
+      energy += first[i]*first[i] + second[i]*second[i];
+    }
+    return Math.sqrt(energy/(2*(end-start)));
+  };
+  const intro = rms(0,16);
+  rms(16,32);
+  expect(rms(32,48)).toBeGreaterThan(intro*1.15);
+  rms(48,64);
+  expect(peak).toBeLessThan(0.95);
 });
 
 it('scores both the approach and obstacle on the tempo grid, including unordered editor tiles', () => {

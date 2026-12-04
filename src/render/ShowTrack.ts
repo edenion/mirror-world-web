@@ -46,8 +46,7 @@ export class ShowTrack {
   private readonly pulses: ChartEventData[] = [];
   private readonly warnings: {beat:number}[] = [];
   warning = 0;
-  flipBeat = -1;
-  public get roll(): number { return this.values[0]; }
+  public get mirrorSide(): number { return (1 - Math.cos(this.values[0])) * 0.5; }
   public get angle(): number { return this.values[1]; }
   public get theme(): number { return this.values[2]; }
 
@@ -80,8 +79,6 @@ export class ShowTrack {
     const index = lastIndexAt(this.warnings,beat);
     const key = this.warnings[index];
     const age = key ? beat-key.beat : 2;
-    const gate = key && age < 4 ? key : this.warnings[index+1];
-    this.flipBeat = gate ? gate.beat+2 : -1;
     const phase = age-Math.floor(age);
     this.warning = age < 2 ? (0.32+0.68*(1-phase)**2)*Math.min(1,(2-age)*8) : 0;
   }

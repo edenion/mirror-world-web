@@ -83,6 +83,17 @@ function springMark(scene: Scene): Mesh {
     positions.push(x,0,-0.43, x+0.14,0,-0.43, x+0.40,0,0, x+0.14,0,0.43, x,0,0.43, x+0.26,0,0);
     indices.push(first,first+1,first+2, first,first+2,first+5, first+5,first+2,first+3,first+5,first+3,first+4);
   }
+  // A flat helical ribbon around the pylon. The lower turn stays anchored as the deck compresses.
+  const coilStart = positions.length / 3;
+  for (let i = 0; i <= 32; i++) {
+    const a = i * Math.PI / 8, x = 0.72*Math.cos(a), z = 0.72*Math.sin(a);
+    const y = -0.86 + 0.50*i/32;
+    positions.push(x,y,z,x,y+0.045,z);
+    if (i > 0) {
+      const j = coilStart + 2*i;
+      indices.push(j-2,j-1,j, j,j-1,j+1);
+    }
+  }
   data.positions = positions; data.indices = indices;
   const normals: number[] = [];
   VertexData.ComputeNormals(positions,indices,normals);
@@ -143,9 +154,13 @@ export class Platforms {
 
   update(beat: number, hit: number, theme: number, land = -1, warning = 0, perfect = -1): void {
     const start = Math.max(0,Math.floor(beat/8)*8-10);
-    const age = (beat-land)/0.49;
     const spring = land >= 0 && this.track.tiles[land]?.type === 'spring';
-    const dip = land >= 0 && age >= 0 && age < 1 ? -(spring ? 0.23 : 0.15)*Math.sin(age*Math.PI)*(1-age)**2 : 0;
+    const age = (beat-land)/(spring ? 0.76 : 0.49);
+    let dip = 0;
+    if (land >= 0 && age >= 0 && age < 1) {
+      dip = spring ? -0.43*Math.sin(2*Math.PI*age)*Math.exp(-2.8*age)*(1-age)
+        : -0.15*Math.sin(age*Math.PI)*(1-age)**2;
+    }
     this.dip = dip;
     const moved = dip !== this.lastDip || land !== this.lastLanding;
     const newWindow = start !== this.windowStart;
@@ -200,6 +215,6 @@ export class Platforms {
     const height = y-0.36-MIRROR_Y;
     this.deck.moveY(slot,y,0.39);
     this.stems.moveY(slot,MIRROR_Y+height/2,height);
-    if (this.springSlots[i] >= 0) this.springs.moveY(this.springSlots[i],y+0.012,1);
+    if (this.springSlots[i] >= 0) this.springs.moveY(this.springSlots[i],y+0.012,1+dip/0.86);
   }
 }

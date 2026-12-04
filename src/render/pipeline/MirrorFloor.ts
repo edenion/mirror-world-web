@@ -57,12 +57,17 @@ export class MirrorFloor {
     this.mesh.isPickable = false;
   }
 
-  public update(beat: number, theme: number, event: ChartEventData | undefined, perfect: number): void {
+  public update(beat: number, theme: number, event: ChartEventData | undefined, perfect: number, portal: number): void {
     let start = perfect, duration = 1, strength = 1;
     if (event && event.beat >= start) {
       start = event.beat;
       duration = event.durationBeats;
       if (typeof event.params.strength === 'number') strength = Math.min(2, Math.max(0, event.params.strength));
+    }
+    if (portal >= 0 && portal >= start) {
+      start = portal;
+      duration = 1.6;
+      strength = 1.8;
     }
     const f = duration > 0 ? (beat - start) / duration : 1;
     const x = start*TILE_SPACING;

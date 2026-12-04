@@ -12,11 +12,20 @@ const deckReach = (TILE_WIDTH + PLAYER_SIZE) / (2 * TILE_SPACING);
 const tipReach = PLAYER_SIZE / (2 * TILE_SPACING);
 const coneReach = tipReach + SPIKE_RADIUS / TILE_SPACING;
 
+// Curvature of the unique downward parabola through both endpoints with the requested apex.
+function arcBend(from: number, to: number, peak: number): number {
+  return (Math.sqrt(peak - from) + Math.sqrt(peak - to)) ** 2;
+}
+
 export class Flight {
   start = 0;
   end = 1;
   impact = Infinity;
   hazard: DeathReason | null = null;
+  boostAt = Infinity;
+  private impulseY = 0;
+  private joinY = 0;
+  private firstBend = 0;
   private fromY = 0;
   private toY = 0;
   private curvature = 0;
@@ -30,7 +39,7 @@ export class Flight {
     const from = track.tiles[start];
     this.start = start;
     this.takeoff = takeoff;
-    this.impact = Infinity;
+    this.impact = this.boostAt = Infinity;
     this.hazard = null;
     this.initialPhase = phase;
     this.fromY = from.elevation * ELEVATION_STEP;
@@ -49,14 +58,23 @@ export class Flight {
     const landing = track.tiles[this.end];
     if (landing.type !== 'gap' && landing.elevation <= climb) this.toY = landing.elevation * ELEVATION_STEP;
 
-    let peakHeight = NORMAL_JUMP_HEIGHT;
+    let peakHeight = from.type === 'spring' ? 1.22 : NORMAL_JUMP_HEIGHT;
     if (big) peakHeight = vault ? BIG_JUMP_HEIGHT : CLIMB_JUMP_HEIGHT;
     if (boosted) peakHeight = SPRING_JUMP_HEIGHT;
     // Solve the parabola through the current feet, the chosen apex, and the landing.
     // On a descent the deck drop is applied separately once the trailing edge is clear.
     const apex = Math.max(y, this.fromY + peakHeight);
     const endHeight = Math.max(this.fromY, this.toY);
-    this.curvature = (Math.sqrt(apex - y) + Math.sqrt(apex - endHeight)) ** 2;
+    if (boosted) {
+      // The spring releases a second impulse in mid-air. Both arcs meet at the identical foot position.
+      this.impulseY = y;
+      this.joinY = this.fromY + 1.48;
+      this.boostAt = takeoff + (this.end - takeoff) * 0.44;
+      this.firstBend = arcBend(y, this.joinY, Math.max(y, this.joinY + 0.10));
+      this.curvature = arcBend(this.joinY, endHeight, Math.max(apex, this.joinY));
+    } else {
+      this.curvature = arcBend(y, endHeight, apex);
+    }
     this.lift = y - this.floorAt(takeoff);
 
     for (let i = start + 1; i <= this.end; i++) {
@@ -94,6 +112,15 @@ export class Flight {
 
   private yAt(beat: number): number {
     if (this.end === this.takeoff) return this.fromY;
+    if (this.boostAt !== Infinity) {
+      if (beat < this.boostAt) {
+        const t = (beat - this.takeoff) / (this.boostAt - this.takeoff);
+        return this.impulseY + (this.joinY - this.impulseY + this.firstBend * (1 - t)) * t;
+      }
+      const t = (beat - this.boostAt) / (this.end - this.boostAt);
+      const drop = this.toY < this.fromY ? this.floorAt(beat) - this.fromY : 0;
+      return this.joinY + (Math.max(this.fromY, this.toY) - this.joinY + this.curvature * (1 - t)) * t + drop;
+    }
     const t = (beat - this.takeoff) / (this.end - this.takeoff);
     return this.floorAt(beat) + (this.lift + this.curvature * t) * (1 - t);
   }
@@ -121,6 +148,11 @@ export class Flight {
       const edge = face === 0 ? center-tipReach : face === 1 ? center+tipReach : center+coneReach;
       let right = Math.min(edge, this.end);
       if (right <= left) continue;
+      // The second impulse starts a new concave arc, so also test that interior boundary.
+      if (left < this.boostAt && this.boostAt < right) {
+        if (this.clearance(this.boostAt,center,base) <= 0) right = this.boostAt;
+        else left = this.boostAt;
+      }
       if (this.clearance(right,center,base) <= 0) {
         for (let i = 0; i < 32; i++) {
           const mid = (left+right)/2;

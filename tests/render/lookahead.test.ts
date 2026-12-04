@@ -29,11 +29,15 @@ it('fits the player and the next six tiles after live rotation, even mid-flip', 
       for (let b = 0; b < track.lastBeat; b += 0.49) {
         state.beat = b; state.x = b*TILE_SPACING; state.floorY = track.tiles[Math.floor(b)].elevation*ELEVATION_STEP;
         state.y = state.floorY+2.8;
-        for (const roll of [0,Math.PI/4, Math.PI/2, Math.PI, 1.5*Math.PI]) {
-          view.update(state,roll,Math.sin(b)*0.30,1);
+        for (const side of [0,0.25,0.5,0.75,1]) {
+          view.update(state,side,Math.sin(b)*0.30,1);
           expect(Vector3.Distance(view.main.position,view.main.focus)).toBeCloseTo(distance,9);
           expect(view.main.fov).toBe(fov);
           const matrix=view.main.getViewMatrix(true).multiply(view.main.getProjectionMatrix(true));
+          const foot = new Vector3(state.x,state.floorY,trackZ(state.x));
+          const floor = Vector3.TransformCoordinates(foot,matrix).y;
+          foot.y++;
+          expect(Vector3.TransformCoordinates(foot,matrix).y).toBeGreaterThan(floor);
           const project=(x:number,y:number,z:number)=>{
             const pos=Vector3.TransformCoordinates(new Vector3(x,y,z),matrix);
             max=Math.max(max,Math.abs(pos.x),Math.abs(pos.y));
@@ -65,11 +69,11 @@ it('banks around the rail at one distance and damps only the current deck height
     state.y = 12;
     view.update(state,0,0,1);
     expect(view.main.position.equals(eye)).toBe(true);
-    view.update(state,Math.PI,0,1);
+    view.update(state,1,0,1);
     expect(view.main.position.x).toBeCloseTo(eye.x);
     expect(view.main.position.y).toBeCloseTo(eye.y);
     expect(view.main.position.z - target.z).toBeCloseTo(target.z - eye.z);
-    expect(view.main.upVector.y).toBeLessThan(0);
+    expect(view.main.upVector.equals(Vector3.UpReadOnly)).toBe(true);
     expect(view.mirror!.position.y).toBeCloseTo(2*MIRROR_Y-eye.y);
 
     state.floorY = 1.2; state.beat = 1;

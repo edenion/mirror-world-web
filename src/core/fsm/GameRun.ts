@@ -7,8 +7,9 @@ import { Flight, type DeathReason } from '../physics/Flight';
 import { ELEVATION_STEP, TILE_SPACING } from '../physics/Kinematics';
 import { GameState } from './GameState';
 
-export type RunCue = 'jump' | 'land' | 'perfect' | 'dead' | 'clear';
+export type RunCue = 'jump' | 'land' | 'spring' | 'boost' | 'portal' | 'perfect' | 'dead' | 'clear';
 export type JudgmentListener = (beat: number, grade: JudgeResult, combo: number) => void;
+type TimingSide = 'EARLY' | 'LATE' | null;
 type Hit = Exclude<JudgeResult, 'MISS'>;
 
 export interface RunSnapshot {
@@ -20,6 +21,11 @@ export interface RunSnapshot {
   phase: number;
   combo: number;
   judgment: JudgeResult | null;
+  timingSide: TimingSide;
+  springBonus: boolean;
+  portalBeat: number;
+  takeoffBeat: number;
+  landingBeat: number;
   feedbackUntil: number;
   death: DeathReason | null;
 }
@@ -29,6 +35,8 @@ export class GameRun {
   private readonly inputs = new InputRing();
   private readonly flight = new Flight();
   private buffered: Hit | null = null;
+  private bufferedSide: TimingSide = null;
+  private nextCrossing = 0;
   private playback?: ReplayPayload;
   private cursor = 0;
   private entryBeat = 0;
@@ -47,7 +55,8 @@ export class GameRun {
   ) {
     const y = track.tiles[0].elevation * ELEVATION_STEP;
     this.frame = { state: GameState.Menu, beat: 0, x: 0, y, floorY: y, phase: 0, combo: 0,
-      judgment: null, feedbackUntil: 0, death: null };
+      judgment: null, timingSide: null, springBonus: false, portalBeat: -1,
+      takeoffBeat: 0, landingBeat: 0, feedbackUntil: 0, death: null };
   }
 
   public get view(): Readonly<RunSnapshot> { return this.frame; }
@@ -79,7 +88,12 @@ export class GameRun {
     this.totals.PERFECT = this.totals.GOOD = this.totals.MISS = 0;
     const s = this.frame;
     this.inputs.clear();
-    this.buffered = null;
+    this.buffered = this.bufferedSide = null;
+    this.nextCrossing = startBeat;
+    s.portalBeat = -1;
+    s.takeoffBeat = s.landingBeat = startBeat;
+    s.timingSide = null;
+    s.springBonus = false;
     s.state = GameState.Playing;
     s.beat = startBeat;
     s.x = startBeat * TILE_SPACING;
@@ -88,7 +102,7 @@ export class GameRun {
     s.judgment = s.death = null;
     if (tile.type === 'gap' || tile.type === 'spike') this.finish(tile.type);
     else if (this.track.lastBeat === startBeat) this.finish(null);
-    else this.flight.launch(this.track, startBeat, false);
+    else this.launch(startBeat, false);
   }
 
   public pause(): void {
@@ -147,15 +161,19 @@ export class GameRun {
     const beat = nearestChartBeat(this.clock, inputBeat, seconds);
     const delta = Math.round((seconds - this.clock.beatToSeconds(beat)) / this.clock.rate * 1e9) / 1e6;
     const grade = evaluateTimingDelta(delta);
+    const side = grade === 'PERFECT' ? null : delta < 0 ? 'EARLY' : 'LATE';
     if (grade === 'MISS') {
+      this.frame.timingSide = side;
+      this.frame.springBonus = false;
       this.frame.combo = 0;
       this.frame.judgment = grade;
       this.frame.feedbackUntil = inputBeat + 0.8;
       this.award(beat, grade);
     } else if (beat === this.flight.start && this.scoredTakeoff !== beat) {
-      this.jump(beat, grade);
+      this.jump(beat, grade, side);
     } else if (beat === this.flight.end && delta <= 0 && this.buffered === null) {
       this.buffered = grade;
+      this.bufferedSide = side;
     }
     return true;
   }
@@ -165,12 +183,20 @@ export class GameRun {
     this.onJudgment?.(beat, grade, this.frame.combo);
   }
 
-  private jump(beat: number, grade: Hit): void {
-    this.buffered = null;
+  private launch(beat: number, manual: boolean): void {
     const s = this.frame;
-    this.flight.launch(this.track, beat, true, s.beat, s.y, s.beat > beat ? s.phase : 0);
+    this.flight.launch(this.track, beat, manual, s.beat, s.y, s.beat > beat ? s.phase : 0);
+    s.takeoffBeat = beat;
+    s.landingBeat = this.flight.end;
+  }
+
+  private jump(beat: number, grade: Hit, side: TimingSide): void {
+    this.buffered = this.bufferedSide = null;
+    this.launch(beat, true);
     this.scoredTakeoff = beat;
-    this.frame.combo++;
+    this.frame.springBonus = this.flight.boostAt !== Infinity;
+    this.frame.combo += this.frame.springBonus ? 2 : 1;
+    this.frame.timingSide = side;
     this.frame.judgment = grade;
     this.frame.feedbackUntil = beat + 0.8;
     this.award(beat, grade);
@@ -199,17 +225,39 @@ export class GameRun {
         this.finish(null);
         return false;
       }
-      this.cue?.('land');
+      this.cue?.(this.track.tiles[f.end].type === 'spring' ? 'spring' : 'land');
       if (this.buffered !== null) {
-        this.jump(f.end, this.buffered);
+        this.jump(f.end, this.buffered, this.bufferedSide);
       } else {
-        f.launch(this.track, f.end, false);
+        this.launch(f.end, false);
       }
     }
     return true;
   }
 
   private sample(beat: number): void {
+    const boost = this.flight.boostAt;
+    if (this.frame.beat < boost && boost <= beat) {
+      this.crossPortals(boost);
+      this.poseAt(boost);
+      this.cue?.('boost');
+    }
+    this.crossPortals(beat);
+    this.poseAt(beat);
+  }
+
+  private crossPortals(through: number): void {
+    while (this.nextCrossing <= through) {
+      const center = this.nextCrossing++;
+      if (this.track.tiles[center].type === 'portal') {
+        this.poseAt(center);
+        this.frame.portalBeat = center;
+        this.cue?.('portal');
+      }
+    }
+  }
+
+  private poseAt(beat: number): void {
     this.frame.beat = beat;
     this.flight.sample(beat, this.frame);
   }
@@ -220,6 +268,9 @@ export class GameRun {
     if (death) {
       this.frame.combo = 0;
       this.frame.judgment = 'MISS';
+      this.frame.timingSide = null;
+      this.frame.springBonus = false;
+      this.frame.feedbackUntil = this.frame.beat + 0.8;
       this.award(this.frame.beat, 'MISS');
     }
     this.cue?.(death ? 'dead' : 'clear');

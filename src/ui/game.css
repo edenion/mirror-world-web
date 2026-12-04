@@ -9,7 +9,7 @@ canvas { width: 100%; height: 100%; display: block; }
 button { font: inherit; cursor: pointer; color: inherit; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid #36cbc0; outline-offset: 4px; }
 #hud {
-  position: fixed; inset: max(16px, env(safe-area-inset-top)) 0 auto; width: 100%;
+  z-index: 1; position: fixed; inset: max(16px, env(safe-area-inset-top)) 0 auto; width: 100%;
   max-width: 72rem; margin-inline: auto; padding-inline: clamp(16px, 4vw, 48px);
   display: flex; align-items: center; gap: clamp(8px, 2vw, 24px); pointer-events: none;
 }
@@ -39,7 +39,10 @@ progress::-moz-progress-bar { background: #60e7db; }
 #percent { min-width: 4ch; }
 .combo { white-space: nowrap; font-size: .85rem; }
 .combo b { font-size: 1rem; }
-#grade { font-size: .8rem; font-weight: 800; letter-spacing: .07em; color: #9ffbf2; text-shadow: 0 1px 5px #02101a; }
+#spring-bonus { margin-inline-start: .35em; color: #ffd188; font-weight: 700; }
+#grade[data-grade="GOOD"] { color: #ffdb9a; }
+#grade[data-grade="MISS"] { color: #ff98a6; }
+#grade { white-space: nowrap; font-size: .8rem; font-weight: 800; letter-spacing: .07em; color: #9ffbf2; text-shadow: 0 1px 5px #02101a; }
 #pause {
   margin-left: auto; width: 44px; height: 44px; pointer-events: auto;
   display: grid; place-items: center; border: 1px solid #52717d; border-radius: 50%; background: #152b39d9;

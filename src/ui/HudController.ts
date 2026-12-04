@@ -22,7 +22,9 @@ export class HudController {
   private readonly bar = this.header.querySelector('progress')!;
   private readonly percent = this.header.querySelector('#percent')!.firstChild as Text;
   private readonly combo = this.header.querySelector('#combo')!.firstChild as Text;
-  private readonly grade = this.header.querySelector('#grade')!.firstChild as Text;
+  private readonly gradeElement = this.header.querySelector<HTMLOutputElement>('#grade')!;
+  private readonly grade = this.gradeElement.firstChild as Text;
+  private readonly bonus = this.header.querySelector<HTMLElement>('#spring-bonus')!;
   private readonly title = this.overlay.querySelector('#title')!.firstChild as Text;
   private readonly hint = this.overlay.querySelector('#hint')!.firstChild as Text;
   private comboText: string[] = [];
@@ -31,6 +33,8 @@ export class HudController {
   private shownProgress = -1;
   private shownCombo = -1;
   private shownGrade = ' ';
+  private lastFeedbackUntil = -1;
+  private visibleUntil = 0;
   private shownCount = -1;
   private ringFrame = -1;
   private warningFrame = 0;
@@ -48,7 +52,7 @@ export class HudController {
       this.count.hidden = digit < 0;
       if (digit >= 0) {
         this.countNumber.data = countText[digit];
-        this.countCaption.data = digit === 0 ? '起跳' : '预备';
+        this.countCaption.data = digit === 0 ? '开跑' : '预备';
         this.count.classList.toggle('go', digit === 0);
       }
     }
@@ -67,12 +71,17 @@ export class HudController {
     this.warning.hidden = frame === 0;
     this.warning.style.opacity = opacity[frame];
   }
+  private openingHint = '';
   private restartHint = '轻触任意位置或按空格，从第 0 拍重新开始。';
 
   public load(track: Track, startBeat = 0): void {
     this.lastBeat = track.lastBeat;
+    const opening = track.tiles.slice(startBeat,startBeat+5);
+    const safeIntro = opening.length === 5 && opening.every(t => t.type === 'normal' && t.elevation === opening[0].elevation);
+    this.openingHint = (safeIntro ? '先听四拍，小墨点会自己跳。' : '小墨点随鼓点前进。') +
+      '金环收拢到内圈时，轻触、按空格或 ↑ 大跳。';
     this.restartHint = '轻触任意位置或按空格，从第 ' + startBeat + ' 拍重新开始。';
-    this.comboText = Array.from({ length: track.tiles.length + 1 }, (_, i) => String(i));
+    this.comboText = Array.from({ length: 2 * track.tiles.length + 1 }, (_, i) => String(i));
     this.overlay.querySelector('#track-name')!.textContent = track.data.meta.title + ' · ' + track.lastBeat + ' 拍';
   }
 
@@ -94,10 +103,22 @@ export class HudController {
       this.shownCombo = s.combo;
       this.combo.data = this.comboText[s.combo];
     }
-    const grade = s.judgment && s.judgment !== 'MISS' && s.beat < s.feedbackUntil ? s.judgment : '';
+    // Give a newly presented verdict reading time even if the renderer skipped its input frame.
+    if (this.lastFeedbackUntil !== s.feedbackUntil) {
+      this.lastFeedbackUntil = s.feedbackUntil;
+      this.visibleUntil = s.judgment && s.state === GameState.Playing
+        ? Math.max(s.feedbackUntil,s.beat+0.85) : s.feedbackUntil;
+    }
+    const active = s.beat < this.visibleUntil;
+    const bonus = active && s.springBonus;
+    if (this.bonus.hidden === bonus) this.bonus.hidden = !bonus;
+    let grade: string = active && s.judgment ? s.judgment : '';
+    if (grade === 'GOOD') grade = s.timingSide === 'EARLY' ? 'GOOD · EARLY' : 'GOOD · LATE';
+    if (grade === 'MISS' && s.timingSide) grade = s.timingSide === 'EARLY' ? 'EARLY · MISS' : 'LATE · MISS';
     if (this.shownGrade !== grade) {
       this.shownGrade = grade;
       this.grade.data = grade;
+      this.gradeElement.dataset.grade = s.judgment ?? '';
     }
     if (this.state === s.state) return;
     this.state = s.state;
@@ -116,7 +137,7 @@ export class HudController {
     switch (s.state) {
       case GameState.Menu:
         this.title.data = '镜世界';
-        this.hint.data = 'GO 时按第一下。轻触、空格或 ↑：平地跨两格，紧邻的高台每级按一次。';
+        this.hint.data = this.openingHint;
         this.actionText.data = '开始挑战';
         break;
       case GameState.Paused:

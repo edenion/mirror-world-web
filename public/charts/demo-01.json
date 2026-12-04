@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "meta": {
-    "id": "demo-01-r2",
+    "id": "demo-01-r3",
     "title": "镜面脉冲",
     "audioUrl": "synth:mirror-pulse",
     "bpm": 120,
@@ -14,11 +14,11 @@
   ],
   "tiles": [
     { "beat": 0, "elevation": 0, "type": "normal" },
-    { "beat": 1, "elevation": 0, "type": "spike" },
+    { "beat": 1, "elevation": 0, "type": "normal" },
     { "beat": 2, "elevation": 0, "type": "normal" },
     { "beat": 3, "elevation": 0, "type": "normal" },
     { "beat": 4, "elevation": 0, "type": "normal" },
-    { "beat": 5, "elevation": 0, "type": "normal" },
+    { "beat": 5, "elevation": 0, "type": "spike" },
     { "beat": 6, "elevation": 0, "type": "normal" },
     { "beat": 7, "elevation": 0, "type": "normal" },
     { "beat": 8, "elevation": 0, "type": "gap" },
@@ -35,7 +35,7 @@
     { "beat": 19, "elevation": 2, "type": "normal" },
     { "beat": 20, "elevation": 2, "type": "spike" },
     { "beat": 21, "elevation": 2, "type": "normal" },
-    { "beat": 22, "elevation": 1, "type": "normal" },
+    { "beat": 22, "elevation": 1, "type": "portal" },
     { "beat": 23, "elevation": 0, "type": "normal" },
     { "beat": 24, "elevation": 0, "type": "normal" },
     { "beat": 25, "elevation": 0, "type": "spike" },
@@ -57,7 +57,7 @@
     { "beat": 41, "elevation": 2, "type": "spike" },
     { "beat": 42, "elevation": 2, "type": "normal" },
     { "beat": 43, "elevation": 1, "type": "normal" },
-    { "beat": 44, "elevation": 1, "type": "normal" },
+    { "beat": 44, "elevation": 1, "type": "portal" },
     { "beat": 45, "elevation": 0, "type": "normal" },
     { "beat": 46, "elevation": 0, "type": "gap" },
     { "beat": 47, "elevation": 0, "type": "normal" },
@@ -81,13 +81,13 @@
   ],
   "events": [
     { "beat": 4, "type": "ripple_pulse", "durationBeats": 2, "params": { "strength": 1.3 } },
-    { "beat": 12, "type": "mirror_flip", "durationBeats": 1, "params": { "angleDeg": 180 } },
+    { "beat": 12, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": 180 } },
     { "beat": 16, "type": "color_theme", "durationBeats": 3, "params": { "theme": "amethyst" } },
-    { "beat": 28, "type": "mirror_flip", "durationBeats": 1, "params": { "angleDeg": -180 } },
+    { "beat": 28, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": -180 } },
     { "beat": 32, "type": "ripple_pulse", "durationBeats": 3, "params": { "strength": 1.6 } },
     { "beat": 38, "type": "color_theme", "durationBeats": 3, "params": { "theme": "glacier" } },
-    { "beat": 48, "type": "mirror_flip", "durationBeats": 1, "params": { "angleDeg": 180 } },
-    { "beat": 56, "type": "mirror_flip", "durationBeats": 1, "params": { "angleDeg": -180 } },
+    { "beat": 48, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": 180 } },
+    { "beat": 56, "type": "mirror_flip", "durationBeats": 3, "params": { "angleDeg": -180 } },
     { "beat": 62, "type": "ripple_pulse", "durationBeats": 2 }
   ]
 }

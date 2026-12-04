@@ -11,7 +11,7 @@ import { ShowTrack } from './ShowTrack';
 import { TrackCamera } from './camera/TrackCamera';
 import { Impacts } from './entities/Impacts';
 import { InkDot } from './entities/InkDot';
-import { FlipMarker } from './entities/FlipMarker';
+import { TrackSignals } from './entities/TrackSignals';
 import { Platforms } from './entities/Platforms';
 import { MIRROR_Y } from './entities/Space';
 import { MirrorFloor } from './pipeline/MirrorFloor';
@@ -27,7 +27,7 @@ export class TrackScene {
   private readonly show: ShowTrack;
   private readonly player: InkDot;
   private readonly platforms: Platforms;
-  private readonly marker: FlipMarker;
+  private readonly signals: TrackSignals;
   private readonly impacts: Impacts;
   private readonly floor: MirrorFloor;
   private hit = -1;
@@ -59,7 +59,7 @@ export class TrackScene {
     this.show = new ShowTrack(track.data.events);
     this.cameras = new TrackCamera(scene, planar);
     this.platforms = new Platforms(scene, track, mirrorRoot);
-    this.marker = new FlipMarker(scene, !!mirrorRoot);
+    this.signals = new TrackSignals(scene, track, !!mirrorRoot);
     this.player = new InkDot(scene, mirrorRoot);
     this.impacts = new Impacts(scene, track);
     this.floor = new MirrorFloor(scene, planar, this.cameras.mirrorProjection);
@@ -127,7 +127,11 @@ export class TrackScene {
         this.perfect = this.hit;
         this.impacts.perfect(this.hit*TILE_SPACING, this.track.tiles[this.hit].elevation*ELEVATION_STEP);
         break;
+      case 'boost':
+        this.impacts.perfect(s.x,s.y);
+        break;
       case 'land':
+      case 'spring':
       case 'clear':
         this.landing = Math.round(s.beat);
         this.impacts.splash(s.x,s.y,false);
@@ -151,18 +155,24 @@ export class TrackScene {
 
   private update(s: Readonly<RunSnapshot>, effectBeat: number): void {
     this.show.sample(s.beat);
-    const theme = this.show.theme;
+    const side = this.show.mirrorSide;
+    const portalAge = effectBeat - s.portalBeat;
+    const transit = s.portalBeat >= 0 && portalAge >= 0 && portalAge < 1.5
+      ? Math.min(1,portalAge/0.15)*(1-portalAge/1.5)**2 : 0;
+    const realm = this.show.theme + (0.86-this.show.theme)*side;
+    const theme = realm*(1-transit);
     if (theme !== this.lightingTheme) {
       this.lightingTheme = theme;
       this.scene.clearColor.set(0.021+0.042*theme,0.047-0.012*theme,0.085+0.026*theme,1);
       this.sky.diffuse.set(0.67+0.19*theme,0.88-0.25*theme,1);
     }
     const shakeAge = s.state === GameState.Dead ? effectBeat-s.beat : 1;
-    this.cameras.update(s,this.motion.matches ? 0 : this.show.roll,this.show.angle,this.motion.matches ? 1 : shakeAge);
+    const reduced = this.motion.matches;
+    this.cameras.update(s,reduced ? 0 : side,reduced ? 0 : this.show.angle,reduced ? 1 : shakeAge);
     this.player.update(s, this.cameras.yaw);
-    this.marker.update(this.show.flipBeat, this.show.warning, theme);
     this.platforms.update(effectBeat,this.hit,theme,this.landing,this.show.warning,this.perfect);
-    this.floor.update(effectBeat, theme, this.show.pulseAt(s.beat), this.perfect);
+    this.signals.update(s,effectBeat,this.hit,this.landing,this.platforms.dip,side,this.show.warning,reduced);
+    this.floor.update(effectBeat, theme, this.show.pulseAt(s.beat), this.perfect, s.portalBeat);
     this.impacts.update(s, effectBeat, this.landing, this.platforms.dip);
   }
 
