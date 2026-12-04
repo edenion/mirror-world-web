@@ -3,13 +3,13 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import '@babylonjs/core/Meshes/thinInstanceMesh';
+import { InstanceBatch } from './InstanceBatch';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Track } from '@core/chart/Track';
 import { SPIKE_HEIGHT, SPIKE_RADIUS, TILE_WIDTH } from '@core/physics/Flight';
 import { ELEVATION_STEP, TILE_SPACING } from '@core/physics/Kinematics';
-import { MIRROR_Y, surface, trackZ } from './Space';
+import { MIRROR_Y, setEmission, surface, trackZ } from './Space';
 
 const WINDOW = 36;
 const DECK_DEPTH = 2.1;
@@ -52,7 +52,7 @@ function slab(name: string, scene: Scene, seam = false): Mesh {
 }
 
 /** A machined landing mark, inset perimeter and index ticks, baked once for the entire track. */
-function deckInlay(scene: Scene): RawTexture {
+function deckInlay(scene: Scene, emissive = false): RawTexture {
   const n = 128, pixels = new Uint8Array(n*n*4);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
@@ -62,7 +62,7 @@ function deckInlay(scene: Scene): RawTexture {
       const reticle = Math.abs(r-0.131) < 0.006 && Math.min(x,z) > 0.013;
       const ticks = x > 0.31 && x < 0.39 && z < 0.061 && Math.cos(z*250) > 0.63;
       const engraved = reticle || ticks || Math.abs(rim-0.435) < 0.005;
-      const value = engraved ? 174 : r < 0.024 ? 210 : 250;
+      const value = emissive ? (engraved ? 225 : r < 0.02 ? 135 : 0) : (engraved ? 130 : 234);
       const k = (j*n+i)*4;
       pixels[k] = value;
       pixels[k+1] = Math.min(255, value+3);
@@ -73,114 +73,133 @@ function deckInlay(scene: Scene): RawTexture {
   return RawTexture.CreateRGBATexture(pixels, n, n, scene, true);
 }
 
-class Batch {
-  private readonly matrices = new Float32Array(WINDOW * 16);
-  private readonly mirror?: Mesh;
-  public count = 0;
 
-  constructor(private readonly mesh: Mesh, mirrorRoot?: TransformNode, maxInstances = WINDOW) {
-    if (mirrorRoot) this.mirror = mesh.clone(mesh.name + ' reflection', mirrorRoot, true);
-    for (let i = 0; i < WINDOW; i++) this.matrices[16*i + 15] = 1;
-    for (const part of [mesh, this.mirror]) {
-      if (!part) continue;
-      part.metadata = { instanceBudget: maxInstances };
-      part.thinInstanceSetBuffer('matrix', this.matrices, 16, false);
-      part.alwaysSelectAsActiveMesh = true;
-      part.isPickable = false;
-      part.freezeWorldMatrix();
-    }
+/** Two chevrons point along the lane. The copper spring collars use the same material. */
+function springMark(scene: Scene): Mesh {
+  const mesh = new Mesh('spring chevrons',scene);
+  const data = new VertexData(), positions: number[] = [], indices: number[] = [];
+  for (const x of [-0.25,0.12]) {
+    const first = positions.length/3;
+    positions.push(x,0,-0.43, x+0.14,0,-0.43, x+0.40,0,0, x+0.14,0,0.43, x,0,0.43, x+0.26,0,0);
+    indices.push(first,first+1,first+2, first,first+2,first+5, first+5,first+2,first+3,first+5,first+3,first+4);
   }
-
-  public add(x: number, y: number, z: number, sx: number, sy: number, sz: number): void {
-    const k = this.count++ * 16;
-    this.matrices[k] = sx;
-    this.matrices[k+5] = sy;
-    this.matrices[k+10] = sz;
-    this.matrices[k+12] = x;
-    this.matrices[k+13] = y;
-    this.matrices[k+14] = z;
-  }
-
-  public upload(): void {
-    this.mesh.isVisible = this.count > 0;
-    this.mesh.thinInstanceCount = this.count;
-    this.mesh.thinInstanceBufferUpdated('matrix');
-    if (this.mirror) {
-      this.mirror.isVisible = this.mesh.isVisible;
-      this.mirror.thinInstanceCount = this.count;
-      this.mirror.thinInstanceBufferUpdated('matrix');
-    }
-  }
+  data.positions = positions; data.indices = indices;
+  const normals: number[] = [];
+  VertexData.ComputeNormals(positions,indices,normals);
+  data.normals = normals;
+  data.applyToMesh(mesh);
+  return mesh;
 }
 
 export class Platforms {
-  private readonly deck: Batch;
-  private readonly stems: Batch;
-  private readonly spikes: Batch;
-  private readonly lit: Batch;
-  private readonly glow;
+  private readonly deck: InstanceBatch;
+  private readonly stems: InstanceBatch;
+  private readonly spikes: InstanceBatch;
+  private readonly lit: InstanceBatch;
+  private readonly springs: InstanceBatch;
+  private readonly glow: StandardMaterial;
+  private readonly ice;
+  private readonly deckSlots = new Int16Array(WINDOW);
+  private readonly springSlots = new Int16Array(WINDOW);
   private windowStart = -1;
+  private lastDip = 0;
+  private lastLanding = -1;
   private lastHit = -1;
+  dip = 0;
 
   constructor(scene: Scene, private readonly track: Track, mirrorRoot?: TransformNode) {
-    const deck = slab('bevelled ice', scene, true);
-    const ice = surface(scene, 'ice ceramic', 0.52, 0.68, 0.76, 0.31, 0.26);
-    ice.albedoTexture = deckInlay(scene);
-    deck.material = ice;
-    const lit = slab('struck edge', scene);
-    this.glow = new StandardMaterial('phosphor', scene);
+    const symmetry = !!mirrorRoot;
+    const deck = slab('bevelled glass',scene,true);
+    this.ice = surface(scene,'petrol ceramic',0.16,0.42,0.48,0.34,0.26);
+    this.ice.albedoTexture = deckInlay(scene);
+    this.ice.emissiveTexture = deckInlay(scene,true);
+    deck.material = this.ice;
+    const lit = slab('struck edge',scene);
+    this.glow = new StandardMaterial('phosphor',scene);
     this.glow.disableLighting = true;
     lit.material = this.glow;
-    const stem = CreateCylinder('fluted pylons', { diameterTop: 1.38, diameterBottom: 0.91, height: 1, tessellation: 8 }, scene);
+    const stem = CreateCylinder('fluted pylons',{diameterTop:1.34,diameterBottom:0.78,height:1,tessellation:8},scene);
     stem.convertToFlatShadedMesh();
-    stem.material = surface(scene, 'smoked chrome', 0.16, 0.31, 0.37, 0.49, 0.29);
-    const spike = CreateCylinder('vermilion glass', { diameterTop: 0, diameterBottom: SPIKE_RADIUS*2,
-      height: SPIKE_HEIGHT, tessellation: 16 }, scene);
+    stem.material = surface(scene,'smoked chrome',0.07,0.19,0.25,0.58,0.26);
+    const spike = CreateCylinder('vermilion glass',{diameterTop:0,diameterBottom:SPIKE_RADIUS*2,height:SPIKE_HEIGHT,tessellation:10},scene);
     spike.convertToFlatShadedMesh();
-    const ruby = surface(scene, 'ruby', 0.205, 0.003, 0.009, 0.05, 0.52);
-    ruby.emissiveColor.set(0.036, 0.001, 0.002);
-    ruby.directIntensity = 0.60;
-    ruby.specularIntensity = 0.035;
-    ruby.environmentIntensity = 0.18;
+    const ruby = surface(scene,'neon carmine',0.97,0.034,0.046,0.18,0.25);
+    ruby.emissiveColor.set(0.51,0.012,0.026);
+    ruby.specularIntensity = 0.78;
     spike.material = ruby;
-    this.deck = new Batch(deck, mirrorRoot);
-    this.stems = new Batch(stem, mirrorRoot);
-    this.spikes = new Batch(spike, mirrorRoot);
-    this.lit = new Batch(lit, mirrorRoot, 1);
-    this.lit.upload();
-    this.update(0, -1, 0);
+    const mark = springMark(scene);
+    const amber = new StandardMaterial('amber enamel',scene);
+    amber.disableLighting = true;
+    amber.backFaceCulling = false;
+    amber.emissiveColor.set(1.5,0.74,0.19);
+    mark.material = amber;
+    this.deck = new InstanceBatch(deck,WINDOW,symmetry,true);
+    this.stems = new InstanceBatch(stem,WINDOW,symmetry,true);
+    this.spikes = new InstanceBatch(spike,WINDOW,symmetry);
+    this.springs = new InstanceBatch(mark,WINDOW,symmetry,true);
+    this.lit = new InstanceBatch(lit,1,symmetry);
+    this.update(0,-1,0);
   }
 
-  public update(beat: number, hit: number, theme: number): void {
-    const start = Math.max(0, Math.floor(beat / 8) * 8 - 10);
-    if (start !== this.windowStart) {
+  update(beat: number, hit: number, theme: number, land = -1, warning = 0, perfect = -1): void {
+    const start = Math.max(0,Math.floor(beat/8)*8-10);
+    const age = (beat-land)/0.49;
+    const spring = land >= 0 && this.track.tiles[land]?.type === 'spring';
+    const dip = land >= 0 && age >= 0 && age < 1 ? -(spring ? 0.23 : 0.15)*Math.sin(age*Math.PI)*(1-age)**2 : 0;
+    this.dip = dip;
+    const moved = dip !== this.lastDip || land !== this.lastLanding;
+    const newWindow = start !== this.windowStart;
+    if (newWindow) {
       this.windowStart = start;
-      this.deck.count = this.stems.count = this.spikes.count = 0;
-      const end = Math.min(start + WINDOW, this.track.tiles.length);
-      for (let i = start; i < end; i++) {
+      this.deckSlots.fill(-1);
+      this.springSlots.fill(-1);
+      this.deck.count = this.stems.count = this.spikes.count = this.springs.count = 0;
+      const end = Math.min(start+WINDOW,this.track.tiles.length);
+      for (let i=start;i<end;i++) {
         const tile = this.track.tiles[i];
         if (tile.type === 'gap') continue;
-        const x = i * TILE_SPACING, z = trackZ(x), y = tile.elevation * ELEVATION_STEP;
-        this.deck.add(x, y, z, 1, 0.33, 1);
-        const height = y - 0.31 - MIRROR_Y;
-        this.stems.add(x, MIRROR_Y + height/2, z, 1, height, 1);
-        if (tile.type === 'spike') this.spikes.add(x, y + SPIKE_HEIGHT/2, z, 1, 1, 1);
+        const x = i*TILE_SPACING, z = trackZ(x), y = tile.elevation*ELEVATION_STEP;
+        this.deckSlots[i-start] = this.deck.count;
+        this.deck.add(x,y,z,1,0.39,1);
+        const height = y-0.36-MIRROR_Y;
+        this.stems.add(x,MIRROR_Y+height/2,z,1,height,1);
+        if (tile.type === 'spike') this.spikes.add(x,y+SPIKE_HEIGHT/2,z,1,1,1);
+        if (tile.type === 'spring') {
+          this.springSlots[i-start] = this.springs.count;
+          this.springs.add(x,y+0.012,z,1,1,1);
+        }
       }
-      this.deck.upload();
-      this.stems.upload();
-      this.spikes.upload();
+      this.deck.upload(); this.stems.upload(); this.spikes.upload(); this.springs.upload();
     }
-    const pulse = hit < 0 ? 0 : Math.max(0, 1 - (beat - hit) / 0.88);
+    if (!newWindow && land !== this.lastLanding && this.lastDip !== 0) this.recoil(this.lastLanding,0);
+    if ((moved || newWindow) && (dip !== 0 || this.lastDip !== 0)) this.recoil(land,dip);
+    this.lastDip = dip;
+    this.lastLanding = land;
+    const pulse = hit < 0 ? 0 : Math.max(0,1-(beat-hit)/0.94);
     const visibleHit = pulse > 0 ? hit : -1;
-    if (visibleHit !== this.lastHit) {
+    if (visibleHit !== this.lastHit || (visibleHit >= 0 && moved)) {
       this.lastHit = visibleHit;
       this.lit.count = 0;
       if (visibleHit >= 0) {
         const x = hit*TILE_SPACING, y = this.track.tiles[hit].elevation*ELEVATION_STEP;
-        this.lit.add(x, y - 0.19, trackZ(x), 1.022, 0.092, 1.022);
+        this.lit.add(x,y-0.16+(land === hit ? dip : 0),trackZ(x),1.034,0.13,1.034);
       }
       this.lit.upload();
     }
-    this.glow.emissiveColor.set((0.5+theme)*pulse, (3.4-theme)*pulse, 4*pulse);
+    const gain = (hit === perfect ? 1.5 : 0.75)*pulse;
+    setEmission(this.glow,(0.46+theme)*gain,3.7*gain,4.3*gain);
+    setEmission(this.ice,0.06+theme*0.33+warning*1.6,0.67-theme*0.44-warning*0.15,0.76+theme*0.27-warning*0.48);
+  }
+
+  private recoil(tile: number, dip: number): void {
+    const i = tile - this.windowStart;
+    if (i < 0 || i >= WINDOW) return;
+    const slot = this.deckSlots[i];
+    if (slot < 0) return;
+    const y = this.track.tiles[tile].elevation*ELEVATION_STEP + dip;
+    const height = y-0.36-MIRROR_Y;
+    this.deck.moveY(slot,y,0.39);
+    this.stems.moveY(slot,MIRROR_Y+height/2,height);
+    if (this.springSlots[i] >= 0) this.springs.moveY(this.springSlots[i],y+0.012,1);
   }
 }

@@ -3,6 +3,7 @@ import type { RunSnapshot } from '@core/fsm/GameRun';
 import type { Track } from '@core/chart/Track';
 
 const percentText = Array.from({ length: 101 }, (_, i) => i + '%');
+const countText = ['', '预备　1', '预备　2', '预备　3', '预备　4'];
 const causes = { spike: '碰到了尖刺', gap: '落进了断层', wall: '撞上了高台' } as const;
 
 export class HudController {
@@ -28,6 +29,16 @@ export class HudController {
   private shownProgress = -1;
   private shownCombo = -1;
   private shownGrade = ' ';
+  private shownCount = 0;
+  private readonly count = this.header.querySelector<HTMLElement>('#count-in')!;
+
+  public countIn(value: number): void {
+    if (this.state !== GameState.Playing) value = 0;
+    if (value === this.shownCount) return;
+    this.shownCount = value;
+    this.count.hidden = value === 0;
+    (this.count.firstChild as Text).data = countText[value];
+  }
   private restartHint = '轻触任意位置或按空格，从第 0 拍重新开始。';
 
   public load(track: Track, startBeat = 0): void {
@@ -67,6 +78,7 @@ export class HudController {
     this.header.hidden = s.state === GameState.Menu;
     this.pause.hidden = !playing;
     if (playing) return;
+    this.countIn(0);
     const terminal = s.state === GameState.Dead || s.state === GameState.Clear;
     this.tools.hidden = terminal;
     this.replays.hidden = false;

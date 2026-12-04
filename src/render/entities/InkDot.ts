@@ -7,6 +7,10 @@ import type { RunSnapshot } from '@core/fsm/GameRun';
 import { GameState } from '@core/fsm/GameState';
 import { PLAYER_SIZE } from '@core/physics/Flight';
 import { surface, trackZ } from './Space';
+import { InstanceBatch } from './InstanceBatch';
+
+const DROPS = 8;
+const DROP_STEP = 0.061;
 
 // Neutral at the apex of either flight. Both ends of adjacent arcs meet compressed.
 export function jellyHeight(phase: number): number {
@@ -23,20 +27,35 @@ export class InkDot {
   private readonly reflectedEyes?: TransformNode;
   private accessory?: TransformNode;
   private reflectedAccessory?: TransformNode;
+  private readonly trail: InstanceBatch;
+  private readonly history = new Float32Array(DROPS*2);
+  private head = 0;
+  private filled = 0;
+  private nextDrop = 0;
+  private previousBeat = -Infinity;
+  private previousX = 0;
+  private previousY = 0;
 
   constructor(scene: Scene, mirrorRoot?: TransformNode) {
     this.root = new TransformNode('ink pose', scene);
     // The ellipsoid fits inside the logical width even at maximum squash.
     const body = CreateSphere('little ink', { diameter: 1, segments: 22 }, scene);
     body.parent = this.root;
-    body.material = surface(scene, 'black lacquer', 0.012, 0.017, 0.029, 0.19, 0.19);
+    const ink = surface(scene,'midnight lacquer',0.024,0.036,0.072,0.34,0.13);
+    ink.environmentIntensity = 1.8;
+    body.material = ink;
+    const droplet = CreateSphere('ink wake',{diameter:1,segments:6},scene);
+    const wake = surface(scene,'liquid ink',0.025,0.09,0.15,0.45,0.18);
+    wake.emissiveColor.set(0.014,0.055,0.079);
+    droplet.material = wake;
+    this.trail = new InstanceBatch(droplet,DROPS,!!mirrorRoot);
     this.eyes = new TransformNode('gaze', scene);
     this.eyes.parent = this.root;
     const eye = CreateSphere('left eye', { diameter: 1, segments: 8 }, scene);
     eye.scaling.set(0.23, 0.35, 0.17);
     eye.position.x = -0.146;
     const white = surface(scene, 'porcelain eyes', 0.94, 0.99, 1, 0, 0.34);
-    white.emissiveColor.set(0.19, 0.22, 0.24);
+    white.emissiveColor.set(0.63,0.82,0.92);
     eye.material = white;
     const right = eye.clone('right eye', null, true);
     right.position.x = 0.146;
@@ -68,12 +87,53 @@ export class InkDot {
     this.reflectedAccessory?.setEnabled(enabled);
   }
 
+  resetTrail(): void {
+    this.previousBeat = -Infinity;
+    this.filled = this.head = this.trail.count = 0;
+    this.trail.upload();
+  }
+
+  private updateTrail(s: Readonly<RunSnapshot>, height: number): void {
+    if (s.state !== GameState.Playing) {
+      if (s.state !== GameState.Paused && this.filled) this.resetTrail();
+      return;
+    }
+    if (s.beat === this.previousBeat) return;
+    const dt = s.beat-this.previousBeat;
+    if (dt <= 0 || dt > DROPS*DROP_STEP) {
+      this.filled = 0;
+      this.nextDrop = s.beat;
+      this.previousX = s.x;
+      this.previousY = height;
+    }
+    while (this.nextDrop <= s.beat) {
+      const f = dt > 0 && dt <= DROPS*DROP_STEP ? 1-(s.beat-this.nextDrop)/dt : 1;
+      this.history[2*this.head] = this.previousX+(s.x-this.previousX)*f;
+      this.history[2*this.head+1] = this.previousY+(height-this.previousY)*f;
+      this.head = (this.head+1)%DROPS;
+      this.filled = Math.min(DROPS,this.filled+1);
+      this.nextDrop += DROP_STEP;
+    }
+    this.previousX = s.x;
+    this.previousY = height;
+    this.previousBeat = s.beat;
+    this.trail.count = 0;
+    for (let k=0;k<this.filled;k++) {
+      const slot = (this.head-1-k+DROPS)%DROPS;
+      const size = 0.28*(1-k/DROPS);
+      const x = this.history[2*slot];
+      this.trail.add(x,this.history[2*slot+1],trackZ(x),size*1.18,size,size);
+    }
+    this.trail.upload();
+  }
+
   public update(s: Readonly<RunSnapshot>, cameraYaw: number): void {
     const height = s.state === GameState.Menu ? 1 : jellyHeight(s.phase);
     const width = PLAYER_SIZE * 0.85 / Math.sqrt(height);
     const diameter = PLAYER_SIZE * height;
     this.root.position.set(s.x, s.y + diameter / 2, trackZ(s.x));
     this.root.scaling.set(width, diameter, width);
+    this.updateTrail(s,s.y+diameter*0.47);
     const blink = Math.abs((s.beat + this.blinkOffset) % 7 - 3.5);
     this.eyes.scaling.y = Math.min(1, 0.12 + blink * 11);
     const gaze = cameraYaw - 0.21;

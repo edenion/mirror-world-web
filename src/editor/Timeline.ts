@@ -152,9 +152,10 @@ export class Timeline {
     if (peaks) {
       c.fillStyle = '#85dbd5';
       for (let x = 0; x < w; x++) {
-        const lo = Math.max(0,Math.floor(this.timeAt(x)*peaks.perSecond));
-        const hi = Math.min(peaks.low.length, Math.max(lo+1, Math.ceil(this.timeAt(x+1)*peaks.perSecond)));
-        if (this.timeAt(x+1) <= 0 || lo >= hi) continue;
+          const next = this.timeAt(x+1)-audio.bufferOrigin;
+          const lo = Math.max(0,Math.floor((this.timeAt(x)-audio.bufferOrigin)*peaks.perSecond));
+          const hi = Math.min(peaks.low.length, Math.max(lo+1, Math.ceil(next*peaks.perSecond)));
+          if (next <= 0 || lo >= hi) continue;
         let low = 0, high = 0;
         for (let k = lo; k < hi; k++) { low = Math.min(low,peaks.low[k]); high = Math.max(high,peaks.high[k]); }
         c.fillRect(x, mid-43*Math.min(1,high*1.75), 1, Math.max(1,43*(Math.min(1,high*1.75)-Math.max(-1,low*1.75))));

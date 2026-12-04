@@ -10,8 +10,19 @@ void main() {
   vec2 uv = p*0.25;
   vec2 cell = abs(fract(uv+0.5)-0.5) / max(fwidth(uv),vec2(0.0001));
   float rule = 1.0-smoothstep(0.2,1.1,min(cell.x,cell.y));
-  float strip = 0.5+0.5*cos(p.y*0.30+sin(p.x*0.13)*0.75);
-  vec3 glass = tone.rgb + 0.055*strip - 0.024*rule
-      + vec3(0.10,0.14,0.15)*envelope*(0.5+0.5*sin(front*7.5));
-  gl_FragColor = vec4(glass, 1.0-0.44/(1.0+abs(p.y)*0.034));
+  float lane = 2.45*sin(p.x*0.17)+0.52*sin(p.x*0.095);
+  float bank = abs(p.y-lane);
+  float trace = exp(-abs(bank-2.25)*17.0);
+  float haze = 0.5+0.5*cos(p.y*0.23+sin(p.x*0.12)*1.4);
+  vec2 sky = p*0.66;
+  vec2 id = floor(sky);
+  float random = fract(sin(dot(id,vec2(37.23,91.42)))*4375.17);
+  float fleck = (1.0-smoothstep(0.0,0.036,length(fract(sky)-vec2(0.16+0.68*random))))
+      * smoothstep(0.77,0.96,random) * smoothstep(1.3,4.0,bank);
+  float curtain = smoothstep(5.0,17.0,bank) * (0.45+0.55*haze);
+  vec3 backdrop = vec3(0.035*haze,0.065*(1.0-haze),0.10)*curtain;
+  vec3 glass = tone.rgb + backdrop + vec3(0.012,0.058,0.085)*haze + vec3(0.011,0.046,0.067)*rule
+      + vec3(0.018,0.12,0.15)*trace + vec3(0.30,0.56,0.66)*fleck
+      + vec3(0.11,0.65,0.74)*envelope*(0.5+0.5*sin(front*7.5));
+  gl_FragColor = vec4(glass, 1.0-0.72/(1.0+bank*0.09));
 }

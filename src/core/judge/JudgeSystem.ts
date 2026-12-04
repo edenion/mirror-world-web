@@ -2,10 +2,11 @@ import type { AudioClock } from '../clock/AudioClock';
 
 export type JudgeResult = 'PERFECT' | 'GOOD' | 'MISS';
 
+const GOOD_MS = 90;
 export const JUDGE_WINDOW_MS = {
   PERFECT: 45,
-  GOOD: 90,
-  INPUT_BUFFER: 60,
+  GOOD: GOOD_MS,
+  INPUT_BUFFER: GOOD_MS,
 } as const;
 
 export function evaluateTimingDelta(deltaMs: number): JudgeResult {

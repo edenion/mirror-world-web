@@ -98,7 +98,7 @@ mirror-world-web/
    - `PERFECT`：$\Delta t \in [-45	ext{ms}, +45	ext{ms}]$
    - `GOOD`：$\Delta t \in [-90	ext{ms}, +90	ext{ms}]$
    - `MISS / EARLY`：超出 $\pm 90	ext{ms}$ 或触发障碍碰撞。
-4. **输入缓冲（Input Buffer）**：允许玩家在落地前 `60ms` 内提前按键，系统缓存该指令并在下一拍起跳点自动无缝触发。
+4. **输入缓冲（Input Buffer）**：允许玩家在落地前的完整 GOOD 窗口（含 `90ms` 边界）提前按键，系统缓存该指令并在下一拍起跳点触发。拍后有效输入从已经呈现的高度接入大跳，按原计划落拍。开局与重开均播放四拍预备音；暂停后继续剩余拍数。
 
 ### 4.3 渲染与“镜世界”特效子系统 (`render/`)
 1. **WebGPU 优先与降级**：检测 `navigator.gpu`，优先创建 `WebGPUEngine`，失败时无缝降级至 `Engine (WebGL2)`。

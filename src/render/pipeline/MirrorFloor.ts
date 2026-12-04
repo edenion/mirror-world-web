@@ -51,7 +51,7 @@ export class MirrorFloor {
     this.material.setMatrix('reflectedVP', matrix);
     this.material.setVector4('pulse', this.pulse);
     this.material.setVector4('tone', this.tone);
-    this.mesh = CreateGround('mirror plane', { width: 160, height: 150 }, scene);
+    this.mesh = CreateGround('mirror plane', { width: 300, height: 300 }, scene);
     this.mesh.position.y = MIRROR_Y;
     this.mesh.material = this.material;
     this.mesh.isPickable = false;
@@ -67,7 +67,7 @@ export class MirrorFloor {
     const f = duration > 0 ? (beat - start) / duration : 1;
     const x = start*TILE_SPACING;
     this.pulse.set(x, trackZ(x), f, start < 0 ? 0 : strength * Math.max(0, 1-f));
-    this.tone.set(0.68 + theme*0.065, 0.79 - theme*0.045, 0.84 + theme*0.03, beat);
+    this.tone.set(0.018+theme*0.055,0.045-theme*0.018,0.087+theme*0.065,beat);
     this.mesh.position.x = Math.floor(beat/16) * 16*TILE_SPACING;
   }
 }

@@ -41,6 +41,8 @@ it('fits the player and the next six tiles after live rotation, even mid-flip', 
           }
         }
       }
+      // Compare the same fully populated, upright start view after each resize.
+      view.update({...state, beat:0, x:0, y:0, floorY:0},0,0,1);
       distances.push(Vector3.Distance(view.main.position,view.main.focus));
     }
     expect(max).toBeLessThanOrEqual(1);

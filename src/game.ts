@@ -1,5 +1,7 @@
 import { AudioManager } from '@audio/AudioManager';
 import type { LevelAudio } from '@audio/LevelAudio';
+import { synthOrigin } from '@audio/LevelAudio';
+import { JUDGE_WINDOW_MS } from '@core/judge/JudgeSystem';
 import { Track } from '@core/chart/Track';
 import { AudioClock } from '@core/clock/AudioClock';
 import { GameState } from '@core/fsm/GameState';
@@ -38,6 +40,7 @@ export async function startGame(test?: Playtest): Promise<void> {
   const seedWord = new Uint32Array(1);
   let seed = 0, terminalTime = -1, finalEffectBeat = 0, acceptingFromMs = 0, intent = 0;
   let redraw = true, activating = false, switching = false;
+  let downbeatSec = 0, countPeriod = 0.5, countLimit = 0, pausedCount = 0, firstInputSec = 0;
   let graphics: GameGraphics | undefined, loading: Promise<GameGraphics> | undefined;
   let music: LevelAudio | undefined;
   const game = new GameRun(track,clock,cue,(b,g,c) => diagnostics?.onJudgment?.(b,g,c),new ReplayRecorder(queueMicrotask));
@@ -80,13 +83,19 @@ export async function startGame(test?: Playtest): Promise<void> {
       clock.stop();
       queueMicrotask(result);
     }
-    music!.play(type);
+    // A selected editor start can itself be a spring. Its impulse belongs on the downbeat.
+    music!.play(type, type === 'jump' ? Math.max(audio.getCurrentTimeSec(), downbeatSec) : undefined);
   }
 
   function draw(): void {
     const world = graphics!.world;
     const frameStart = world.stats ? performance.now() : 0;
-    if (game.view.state === GameState.Playing) game.update(audio.getOutputTimeSec());
+    if (game.view.state === GameState.Playing) {
+      const now = audio.getOutputTimeSec();
+      const count = remainingCount(now);
+      hud.countIn(Math.ceil(count));
+      if (count === 0) game.update(now);
+    }
     else if (!redraw && !world.redraw && terminalTime < 0) return;
     let effectBeat = Math.max(game.view.beat,finalEffectBeat);
     if (terminalTime >= 0) {
@@ -132,7 +141,8 @@ export async function startGame(test?: Playtest): Promise<void> {
       if (!music) {
         const song = test?.song ?? (meta.audioUrl.startsWith('synth:') ? undefined : await audio.decodeUrl(meta.audioUrl));
         if (revision !== intent || events.signal.aborted) return;
-        music = audio.prepareLevel(clock,track.lastBeat,song,meta.offsetMs/1000);
+        const offsetSec = meta.offsetMs/1000;
+        music = audio.prepareLevel(clock,track.lastBeat,song,offsetSec,meta.audioUrl.startsWith('synth:') ? synthOrigin(offsetSec) : 0);
       }
       if (!graphics) { hud.message('正在准备 3D 轨道…'); await ensureGraphics(); }
       if (revision !== intent || document.hidden || settings.open || events.signal.aborted) return;
@@ -142,10 +152,15 @@ export async function startGame(test?: Playtest): Promise<void> {
       const entry = replay ? startBeatOf(replay) : startBeat;
       const beat = resuming ? game.view.beat : entry;
       // On resume the saved position is already calibrated. Reconstruct its file time once.
-      const fileSec = clock.beatToSeconds(beat) + (meta.offsetMs + (resuming ? offsetMs : 0))/1000;
-      const when = audio.getCurrentTimeSec()+0.006;
-      music.start(when,fileSec);
+      const count = resuming ? pausedCount : 4;
+      const fileSec = clock.beatToSeconds(beat) + (meta.offsetMs + (resuming && count === 0 ? offsetMs : 0))/1000;
+      countPeriod = clock.secondsPerBeatAt(beat);
+      const when = audio.getCurrentTimeSec()+0.012+count*countPeriod;
+      countLimit = count;
+      downbeatSec = count ? when : 0;
+      music.start(when,fileSec,count,countPeriod);
       clock.start(when-fileSec);
+      firstInputSec = count ? clock.getContextTimeAtBeat(beat)-JUDGE_WINDOW_MS.INPUT_BUFFER/1000 : 0;
       if (resuming) game.resume();
       else {
         terminalTime = -1; finalEffectBeat = 0;
@@ -156,6 +171,7 @@ export async function startGame(test?: Playtest): Promise<void> {
       }
       acceptingFromMs = performance.now();
       hud.update(game.view);
+      hud.countIn(Math.ceil(count));
       graphics!.engine.getRenderingCanvas()?.focus({ preventScroll: true });
       redraw = true;
     } catch (error) {
@@ -163,9 +179,14 @@ export async function startGame(test?: Playtest): Promise<void> {
     } finally { activating = false; }
   }
 
+  function remainingCount(now: number): number {
+    return Math.min(countLimit,Math.max(0,(downbeatSec-now)/countPeriod));
+  }
   function pause(): void {
     if (game.view.state !== GameState.Playing) return;
-    game.update(audio.getOutputTimeSec());
+    const now = audio.getOutputTimeSec();
+    pausedCount = remainingCount(now);
+    if (pausedCount === 0) game.update(now);
     if (game.view.state === GameState.Playing) {
       game.pause(); music!.silence(); clock.stop();
     }
@@ -173,7 +194,8 @@ export async function startGame(test?: Playtest): Promise<void> {
   }
   function press(stamp: number): void {
     const ms = stamp > 1e12 ? stamp-performance.timeOrigin : stamp;
-    if (ms >= acceptingFromMs) game.press(audio.getOutputTimeSec(ms));
+    const contextSec = audio.getOutputTimeSec(ms);
+    if (ms >= acceptingFromMs && contextSec >= firstInputSec - 1e-9) game.press(contextSec);
   }
   function dispose(): void {
     intent++;

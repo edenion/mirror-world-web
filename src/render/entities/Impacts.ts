@@ -24,6 +24,13 @@ function sprite(scene: Scene, star: boolean): RawTexture {
       const radius = star ? (Math.sqrt(dx)+Math.sqrt(dy))**2 : Math.hypot(dx, dy);
       const i = (y*n+x)*4;
       pixels[i] = pixels[i+1] = pixels[i+2] = 255;
+      if (!star) {
+        const glint = Math.exp(-22*((dx-0.36)**2+(dy-0.50)**2));
+        const edge = Math.max(0,radius-0.62);
+        pixels[i] = 15+118*glint+125*edge;
+        pixels[i+1] = 32+150*glint+175*edge;
+        pixels[i+2] = 44+166*glint+185*edge;
+      }
       pixels[i+3] = 255 * Math.max(0, Math.min(1, (1-radius)*4));
     }
   }
@@ -61,12 +68,12 @@ export class Impacts {
       ps.manualEmitCount = 0;
       ps.minLifeTime = star ? 0.22 : 0.18;
       ps.maxLifeTime = star ? 0.64 : 0.55;
-      ps.minSize = star ? 0.13 : 0.045;
-      ps.maxSize = star ? 0.34 : 0.13;
+      ps.minSize = star ? 0.20 : 0.085;
+      ps.maxSize = star ? 0.47 : 0.22;
       ps.gravity.set(0, star ? -3 : -10, 0);
       ps.blendMode = star ? ParticleSystem.BLENDMODE_ADD : ParticleSystem.BLENDMODE_STANDARD;
-      ps.color1 = star ? new Color4(0.43, 0.99, 1, 1) : new Color4(0.012, 0.021, 0.038, 1);
-      ps.color2 = star ? new Color4(1, 1, 1, 1) : new Color4(0.040, 0.058, 0.092, 1);
+      ps.color1 = star ? new Color4(0.47,1.8,2.2,1) : new Color4(0.72,0.91,1,1);
+      ps.color2 = star ? new Color4(2.1,1.56,0.85,1) : new Color4(0.42,0.73,0.89,1);
       ps.colorDead = new Color4(ps.color1.r, ps.color1.g, ps.color1.b, 0);
       ps.start();
       return ps;
@@ -107,9 +114,9 @@ export class Impacts {
 
   public splash(x: number, y: number, dead: boolean): void {
     this.inkOrigin.set(x, y + (dead ? PLAYER_SIZE/2 : 0.04), trackZ(x));
-    this.ink.minEmitPower = dead ? 1.1 : 0.45;
-    this.ink.maxEmitPower = dead ? 1.5 : 0.68;
-    this.ink.manualEmitCount = dead ? 48 : 10;
+    this.ink.minEmitPower = dead ? 1.4 : 0.68;
+    this.ink.maxEmitPower = dead ? 2.1 : 1.08;
+    this.ink.manualEmitCount = dead ? 56 : 16;
   }
 
   public perfect(x: number, y: number): void {
@@ -117,7 +124,7 @@ export class Impacts {
     this.stars.manualEmitCount = 18;
   }
 
-  public update(s: Readonly<RunSnapshot>, effectBeat: number): void {
+  public update(s: Readonly<RunSnapshot>, effectBeat: number, landing: number, dip: number): void {
     if (this.ink.manualEmitCount > 0) this.inkUntil = effectBeat + this.ink.maxLifeTime;
     if (this.stars.manualEmitCount > 0) this.starsUntil = effectBeat + this.stars.maxLifeTime;
     // Submit the frame that expires the last particle, then skip empty GPU dispatches/draws.
@@ -130,7 +137,7 @@ export class Impacts {
     const clearance = TILE_WIDTH/2 - Math.abs(s.x - index*TILE_SPACING);
     this.shadow.isVisible = s.state !== GameState.Dead && tile?.type !== 'gap' && clearance > 0.035;
     if (!this.shadow.isVisible) return;
-    const y = tile.elevation * ELEVATION_STEP;
+    const y = tile.elevation * ELEVATION_STEP + (index === landing ? dip : 0);
     const height = Math.max(0, s.y - y);
     const width = Math.min(2*clearance, 0.56 + height*0.16);
     this.shadow.position.set(s.x, y+0.008, trackZ(s.x));

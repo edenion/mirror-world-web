@@ -56,10 +56,32 @@ describe('canonical fractional-beat replay', () => {
     s.run.press(s.clock.getContextTimeAtBeat(3.99)); s.step(4.15);
     s.step(12);
     const data=s.run.exportReplay();
-    expect(data.inputs).toEqual([{action:'START',beatTime:3},{action:'JUMP',beatTime:4}]);
+    expect(data.inputs[0]).toEqual({action:'START',beatTime:3});
+    expect(data.inputs[1].beatTime).toBeCloseTo(3.99);
+    expect(data.inputs[1].appliedBeat).toBeCloseTo(4.12);
     expect(play(data,8,300)).toEqual({trace:s.trace,view:s.run.view,totals:s.run.totals});
     s.run.playReplay(data); expect(s.run.replaying).toBe(true); expect(s.run.exportReplay()).toEqual(data);
   });
+  it('retains the rendered pose when a late packet is graded by its earlier device timestamp', () => {
+    const live = setup(0,0);
+    live.run.restart();
+    live.step(1.17);
+    const {x,y,phase} = live.run.view;
+    live.run.press(live.clock.getContextTimeAtBeat(1.06));
+    live.step(1.17);
+    expect(live.run.view).toMatchObject({x,y,phase,combo:1,judgment:'PERFECT'});
+    const tape = live.run.exportReplay();
+    expect(tape.inputs[0].appliedBeat).toBeCloseTo(1.17);
+    const watch = setup(30,0);
+    watch.run.playReplay(tape);
+    for (const beat of [1.18,1.7,2,2.5,3]) {
+      live.step(beat); watch.step(beat);
+      expect(watch.run.view.y).toBeCloseTo(live.run.view.y,10);
+      expect(watch.run.view.phase).toBeCloseTo(live.run.view.phase,10);
+    }
+    expect(watch.trace).toEqual(live.trace);
+  });
+
   it('records only drained inputs on queue overflow or pause and feeds dense recordings without the live ring', () => {
     const s=setup(0,0); s.run.restart();
     for(let k=0;k<100;k++) s.run.press(s.clock.getContextTimeAtBeat(0.25+k/2000));

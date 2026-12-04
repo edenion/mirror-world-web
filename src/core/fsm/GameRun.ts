@@ -1,7 +1,7 @@
 import type { Track } from '../chart/Track';
 import type { AudioClock } from '../clock/AudioClock';
 import { InputRing } from '../judge/InputRing';
-import { evaluateTimingDelta, JUDGE_WINDOW_MS, nearestChartBeat, type JudgeResult } from '../judge/JudgeSystem';
+import { evaluateTimingDelta, nearestChartBeat, type JudgeResult } from '../judge/JudgeSystem';
 import { ReplayRecorder, startBeatOf, type ReplayPayload } from '../replay/ReplayRecorder';
 import { Flight, type DeathReason } from '../physics/Flight';
 import { ELEVATION_STEP, TILE_SPACING } from '../physics/Kinematics';
@@ -35,6 +35,7 @@ export class GameRun {
   private lastInput = -Infinity;
   private runSeed = 0;
   private initialOffset = 0;
+  private scoredTakeoff = -1;
   readonly totals = { PERFECT: 0, GOOD: 0, MISS: 0 };
 
   constructor(
@@ -73,6 +74,7 @@ export class GameRun {
     this.playback = replay;
     this.cursor = replay?.inputs[0]?.action === 'START' ? 1 : 0;
     this.lastInput = -Infinity;
+    this.scoredTakeoff = -1;
     this.recorder.reset();
     this.totals.PERFECT = this.totals.GOOD = this.totals.MISS = 0;
     const s = this.frame;
@@ -86,7 +88,7 @@ export class GameRun {
     s.judgment = s.death = null;
     if (tile.type === 'gap' || tile.type === 'spike') this.finish(tile.type);
     else if (this.track.lastBeat === startBeat) this.finish(null);
-    else this.flight.launch(this.track, startBeat, false);
+    else this.bounce(startBeat);
   }
 
   public pause(): void {
@@ -110,8 +112,12 @@ export class GameRun {
     const target = this.clock.getCurrentBeat(contextSec);
     if (this.playback) {
       const inputs = this.playback.inputs;
-      while (this.cursor < inputs.length && inputs[this.cursor].beatTime <= target) {
-        if (!this.applyInput(inputs[this.cursor++].beatTime)) return;
+      while (this.cursor < inputs.length) {
+        const input = inputs[this.cursor];
+        const applied = input.appliedBeat ?? input.beatTime;
+        if (applied > target) break;
+        this.cursor++;
+        if (!this.applyInput(input.beatTime, applied)) return;
       }
     } else {
       if (!this.consumeInputs(target)) return;
@@ -123,33 +129,30 @@ export class GameRun {
     let input = this.inputs.peek();
     while (input !== undefined && input <= target) {
       this.inputs.shift();
-      // A delayed DOM event cannot undo an already committed landing. Inside a flight
-      // retain the original sub-frame timestamp, even if a render frame has passed.
-      let beat = Math.max(input, this.lastInput);
-      if (this.flight.start !== this.entryBeat) beat = Math.max(beat, this.flight.start);
-      if (!this.applyInput(beat)) return false;
+      // Judge the device timestamp; an impulse joins the last presented pose or a later one.
+      const beat = Math.max(input, this.lastInput);
+      const applied = this.frame.beat > this.entryBeat ? Math.max(beat,this.frame.beat) : beat;
+      if (!this.applyInput(beat, applied)) return false;
       this.lastInput = beat;
-      this.recorder.record(beat);
+      this.recorder.record(beat, applied);
       input = this.inputs.peek();
     }
     return true;
   }
 
-  private applyInput(inputBeat: number): boolean {
-    this.advance(inputBeat);
+  private applyInput(inputBeat: number, applied: number): boolean {
+    this.advance(applied);
     if (this.frame.state !== GameState.Playing) return false;
     const seconds = this.clock.beatToSeconds(inputBeat);
     const beat = nearestChartBeat(this.clock, inputBeat, seconds);
     const delta = Math.round((seconds - this.clock.beatToSeconds(beat)) / this.clock.rate * 1e9) / 1e6;
     const grade = evaluateTimingDelta(delta);
-    if (grade === 'MISS' || delta < -JUDGE_WINDOW_MS.INPUT_BUFFER) {
+    if (grade === 'MISS') {
       this.frame.combo = 0;
-      // Accuracy and command buffering have different windows: an early GOOD
-      // is still reported, but only the last 60 ms can arm the next takeoff.
       this.frame.judgment = grade;
       this.frame.feedbackUntil = inputBeat + 0.8;
       this.award(beat, grade);
-    } else if (beat === this.flight.start && !this.flight.big) {
+    } else if (beat === this.flight.start && this.scoredTakeoff !== beat) {
       this.jump(beat, grade);
     } else if (beat === this.flight.end && delta <= 0 && this.buffered === null) {
       this.buffered = grade;
@@ -164,13 +167,24 @@ export class GameRun {
 
   private jump(beat: number, grade: Hit): void {
     this.buffered = null;
-    this.flight.launch(this.track, beat, true);
+    const s = this.frame;
+    const alreadySprung = this.flight.start === beat && this.flight.big;
+    if (!alreadySprung) {
+      this.flight.launch(this.track, beat, true, s.beat, s.y, s.beat > beat ? s.phase : 0);
+    }
+    this.scoredTakeoff = beat;
     this.frame.combo++;
     this.frame.judgment = grade;
     this.frame.feedbackUntil = beat + 0.8;
     this.award(beat, grade);
-    this.cue?.('jump');
+    if (!alreadySprung) this.cue?.('jump');
     if (grade === 'PERFECT') this.cue?.('perfect');
+  }
+
+  private bounce(beat: number): void {
+    const spring = this.track.tiles[beat].type === 'spring';
+    this.flight.launch(this.track, beat, spring);
+    if (spring) this.cue?.('jump');
   }
 
   private advance(target: number): void {
@@ -198,7 +212,7 @@ export class GameRun {
       if (this.buffered !== null) {
         this.jump(f.end, this.buffered);
       } else {
-        f.launch(this.track, f.end, false);
+        this.bounce(f.end);
       }
     }
     return true;

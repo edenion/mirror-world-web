@@ -5,7 +5,7 @@ import { AudioClock } from '@core/clock/AudioClock';
 import { GameRun, type RunCue } from '@core/fsm/GameRun';
 import { GameState } from '@core/fsm/GameState';
 import { ELEVATION_STEP, TILE_SPACING } from '@core/physics/Kinematics';
-import { PLAYER_SIZE, TILE_WIDTH } from '@core/physics/Flight';
+import { Flight, PLAYER_SIZE, TILE_WIDTH } from '@core/physics/Flight';
 
 function trackOf(...terrain: (string | number)[]): Track {
   return Track.parse({ ...demo, timingPoints: [], tiles: terrain.map((value, beat) =>
@@ -59,7 +59,7 @@ describe('beat-driven run', () => {
 
   it.each(['spike', 'gap'])('vaults %s over two beats with continuous motion', hazard => {
     const { game, step, press, cues } = setup(trackOf(0, hazard, 0));
-    press(0, 45);
+    press(0);
     step(1);
     expect(game.view).toMatchObject({ state: GameState.Playing, x: TILE_SPACING, y: 2.8, combo: 1 });
     press(1); // No second launch at the apex.
@@ -95,7 +95,7 @@ describe('beat-driven run', () => {
     expect(game.view).toMatchObject({ y: 0, state: GameState.Clear });
   });
 
-  it.each([[-60, true], [-60.001, false], [-45, true], [90, true], [90.001, false]] as const)(
+  it.each([[-90.001, false], [-90, true], [-75, true], [-61, true], [-60, true], [-45, true], [90, true], [90.001, false]] as const)(
     'resolves an input at %+d ms even when processed after landing', (ms, clears) => {
       const { game, step, press } = setup(trackOf(0, 0, 'gap', 0));
       press(1, ms);
@@ -143,13 +143,54 @@ describe('beat-driven run', () => {
     expect(run.game.view.state).toBe(GameState.Dead);
   });
 
-  it('keeps the judge window independent from the 60 ms action buffer', () => {
+  it.each([-90,-75,-61])('preserves an existing combo when armed %i ms before landing', ms => {
     const { game, step, press } = setup(trackOf(0, 0, 'gap', 0));
-    press(1, -75);
-    step(0.9);
-    expect(game.view).toMatchObject({ judgment: 'GOOD', combo: 0 });
-    step(2);
-    expect(game.view).toMatchObject({ state: GameState.Dead, judgment: 'MISS' });
+    press(0); press(1, ms); step(0.999);
+    expect(game.view.combo).toBe(1);
+    step(3);
+    expect(game.view).toMatchObject({ state:GameState.Clear, judgment:'GOOD', combo:2 });
+  });
+
+  it.each([20,45,75,90])('joins the displayed bounce continuously at +%i ms and lands on beat', ms => {
+    const { game, step, press } = setup(trackOf(0, 'spike', 0));
+    const beat = ms/500;
+    step(beat);
+    const {x,y,phase} = game.view;
+    press(0, ms); step(beat);
+    expect(game.view).toMatchObject({x,y,phase,combo:1});
+    step(beat + 0.001);
+    expect(game.view.y).toBeGreaterThan(y);
+    expect(game.view.y-y).toBeLessThan(0.012);
+    step(2); expect(game.view).toMatchObject({state:GameState.Clear,beat:2,y:0});
+  });
+
+  it('checks the middle cone during a vault, even when the landing is clear', () => {
+    const track = Track.parse({ ...demo, tiles: [
+      {beat:0}, {beat:1,type:'spike',elevation:1}, {beat:2},
+    ]});
+    const flight = new Flight();
+    // Join just above the raised deck, with the player's leading edge touching the cone.
+    flight.launch(track, 0, true, 0.8, 1.7, 0.8);
+    expect(flight.end).toBe(2);
+    expect(flight.hazard).toBe('spike');
+    expect(flight.impact).toBeCloseTo(0.8);
+    flight.launch(track, 0, true);
+    expect(flight.impact).toBe(Infinity);
+  });
+
+  it('samples a stationary pose when launched on the last tile', () => {
+    const t=trackOf(2), f=new Flight();
+    f.launch(t,0,true);
+    const s={x:0,y:0,floorY:0,phase:0};
+    f.sample(0,s);
+    expect(s).toMatchObject({x:0,y:2*ELEVATION_STEP,floorY:2*ELEVATION_STEP});
+    expect(Number.isFinite(s.phase)).toBe(true);
+  });
+
+  it('automatically vaults from a spring without manufacturing a judgment', () => {
+    const {game,step}=setup(trackOf(0,'spring','gap',0));
+    step(2); expect(game.view.y).toBeGreaterThan(2);
+    step(3); expect(game.view).toMatchObject({state:GameState.Clear,combo:0});
   });
 
   it('never advances to an input ahead of the sampled clock or revives a terminal run', () => {

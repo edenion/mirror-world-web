@@ -38,6 +38,7 @@ export class AudioClock {
   }
 
   public get rate(): number { return this.playbackRate; }
+  public secondsPerBeatAt(beat: number): number { return 60 / this.segmentAt(beat,'beat').bpm; }
   public get userOffsetMs(): number { return this.userOffsetSec * 1000; }
   public setUserOffsetMs(ms: number): void {
     if (!Number.isFinite(ms)) throw new RangeError('userOffsetMs');
@@ -89,7 +90,8 @@ export class AudioClock {
   }
 
   public getCurrentBeat(contextTimeSec?: number): number {
-    return this.secondsToBeat(this.getSongTimeSec(contextTimeSec));
+    // Normalize sub-nanobeat cancellation when the same audio position has a different context epoch.
+    return Math.round(this.secondsToBeat(this.getSongTimeSec(contextTimeSec)) * 1e9) / 1e9;
   }
 
   public getContextTimeAtBeat(beat: number): number {

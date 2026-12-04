@@ -47,7 +47,12 @@ export async function buildMirrorGraph(scene: Scene, cameras: TrackCamera, floor
   let reflected: FrameGraphObjectRendererTask | undefined;
   if (cameras.mirror) {
     // Everything in this list is above the plane. Excluding the glass also prevents feedback.
-    const aboveGlass = (mesh: AbstractMesh) => mesh !== floor.mesh && mesh.name !== 'contact shadow';
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    // Prioritize reflected terrain, threats and the player's silhouette on touch devices.
+    // The signal marker and fine details remain visible in the full-resolution main pass.
+    const reflectedDetails = new Set(['ink wake', 'spring chevrons', 'porcelain eyes', 'split mirror marker']);
+    const aboveGlass = (mesh: AbstractMesh) => mesh !== floor.mesh && mesh.name !== 'contact shadow'
+      && !(coarse && reflectedDetails.has(mesh.name));
     const meshes = scene.meshes.filter(aboveGlass);
     scene.onNewMeshAddedObservable.add(mesh => {
       if (aboveGlass(mesh) && !meshes.includes(mesh)) meshes.push(mesh);
@@ -56,7 +61,7 @@ export async function buildMirrorGraph(scene: Scene, cameras: TrackCamera, floor
       const index = meshes.indexOf(mesh);
       if (index >= 0) meshes.splice(index, 1);
     });
-    reflected = objects('planar reflection', cameras.mirror, meshes, 50, false);
+    reflected = objects('planar reflection', cameras.mirror, meshes, 75, false);
   }
   const main = objects('mirror world', cameras.main, scene.meshes, 100, true);
   if (reflected) {
@@ -73,7 +78,7 @@ export async function buildMirrorGraph(scene: Scene, cameras: TrackCamera, floor
       floor.material.setTexture('reflection', sampler);
     });
   }
-  const bloom = new FrameGraphBloomTask('phosphor bloom', graph, 0.35, 32, 0.92, hdr, 0.25);
+  const bloom = new FrameGraphBloomTask('phosphor bloom', graph, 0.53, 48, 0.67, hdr, 0.35);
   bloom.sourceTexture = main.outputTexture;
   bloom.targetTexture = backbufferColorTextureHandle;
   graph.addTask(bloom);

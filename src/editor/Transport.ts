@@ -1,5 +1,5 @@
 import { AudioManager } from '@audio/AudioManager';
-import { compose } from '@audio/LevelAudio';
+import { compose, synthOrigin } from '@audio/LevelAudio';
 import { AudioClock } from '@core/clock/AudioClock';
 import type { ChartData } from '@schema/chart.schema';
 
@@ -32,6 +32,7 @@ export class Transport {
   playing = false;
   rate = 1;
   offset = 0;
+  bufferOrigin = 0;
   start = 0;
   end = 1;
   song?: AudioBuffer;
@@ -50,6 +51,7 @@ export class Transport {
     this.offset = chart.meta.offsetMs / 1000;
     this.clock.configure(chart.meta.bpm, chart.meta.offsetMs, 0, chart.timingPoints);
     const last = chart.tiles.length - 1;
+    this.bufferOrigin = chart.meta.audioUrl.startsWith('synth:') ? synthOrigin(this.offset) : 0;
     if (chart.meta.audioUrl.startsWith('synth:')) {
       this.song = compose(this.offline, this.clock, last, this.offset);
       this.peaks = waveform(this.song);
@@ -58,7 +60,7 @@ export class Transport {
       this.peaks = this.song ? this.filePeaks : undefined;
     }
     this.start = Math.min(0, this.offset);
-    this.end = Math.max(this.start + 0.5, this.beatTime(last) + 0.35, this.song?.duration ?? 0);
+    this.end = Math.max(this.start + 0.5, this.beatTime(last) + 0.35, this.bufferOrigin + (this.song?.duration ?? 0));
     this.seek(this.held);
   }
 
@@ -100,12 +102,13 @@ export class Transport {
     if (this.held >= this.end) this.seek(this.start);
     const ctx = this.audio.getContext()!;
     const when = ctx.currentTime + 0.006;
-    if (this.held < this.song.duration) {
+    const offset = this.held-this.bufferOrigin;
+    if (offset < this.song.duration) {
       this.source = ctx.createBufferSource();
       this.source.buffer = this.song;
       this.source.playbackRate.value = this.rate;
       this.source.connect(ctx.destination);
-      this.source.start(when + Math.max(0, -this.held) / this.rate, Math.max(0, this.held));
+      this.source.start(when + Math.max(0, -offset) / this.rate, Math.max(0, offset));
     }
     this.clock.start(when - this.held / this.rate, this.rate);
     this.playing = true;

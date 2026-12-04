@@ -48,10 +48,10 @@ export class AudioManager implements ClockSource {
     return this.ctx.decodeAudioData(await response.arrayBuffer());
   }
 
-  public prepareLevel(clock: AudioClock, lastBeat: number, song?: AudioBuffer, offsetSec = 0): LevelAudio {
+  public prepareLevel(clock: AudioClock, lastBeat: number, song?: AudioBuffer, offsetSec = 0, bufferOrigin?: number): LevelAudio {
     if (!this.ctx) throw new Error('请先启动音频。');
     this.level?.dispose();
-    this.level = new LevelAudio(this.ctx, clock, lastBeat, song, offsetSec);
+    this.level = new LevelAudio(this.ctx, clock, lastBeat, song, offsetSec, bufferOrigin);
     return this.level;
   }
 

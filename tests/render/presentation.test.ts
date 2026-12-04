@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { Platforms } from '@render/entities/Platforms';
+import { Camera } from '@babylonjs/core/Cameras/camera';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
@@ -36,6 +40,39 @@ describe('visual beat tracks', () => {
     expect(show.theme).toBe(0);
   });
 
+  it('previews a flip with two distinct pulses and clears the warning on seek', () => {
+    const show = new ShowTrack([{type:'mirror_flip',beat:8,durationBeats:2,params:{}}]);
+    show.sample(5.99); expect(show.warning).toBe(0); expect(show.flipBeat).toBe(8);
+    show.sample(6); expect(show.warning).toBe(1);
+    show.sample(6.75); expect(show.warning).toBeLessThan(0.5);
+    show.sample(7); expect(show.warning).toBe(1);
+    show.sample(8); expect(show.warning).toBe(0); expect(show.flipBeat).toBe(8);
+    show.sample(10); expect(show.flipBeat).toBe(-1);
+    show.sample(0); expect(show.warning).toBe(0);
+  });
+
+  it('recoils and restores only the struck tile and its paired reflection', () => {
+    const engine = new NullEngine();
+    try {
+      const scene = new Scene(engine);
+      const platforms = new Platforms(scene,Track.parse(demo),new TransformNode('mirror',scene));
+      const deck = scene.getMeshByName('bevelled glass');
+      if (!(deck instanceof Mesh)) throw new Error('missing deck');
+      const partial = vi.spyOn(deck,'thinInstancePartialBufferUpdate');
+      const full = vi.spyOn(deck,'thinInstanceBufferUpdated');
+      platforms.update(1.12,-1,0,1);
+      expect(partial).toHaveBeenCalledTimes(1);
+      const [,range,offset] = partial.mock.calls[0];
+      if (!(range instanceof Float32Array)) throw new Error('expected a resident matrix pair');
+      expect(offset).toBe(32);
+      expect(range[13]).toBeLessThan(0);
+      expect(range[29]).toBeCloseTo(2*MIRROR_Y-platforms.dip);
+      platforms.update(1.6,-1,0,1);
+      expect(range[13]).toBe(0);
+      expect(full).not.toHaveBeenCalled();
+    } finally { engine.dispose(); }
+  });
+
   it('compresses at contact, stretches at takeoff and restores the sphere at the flight apex', () => {
     expect(jellyHeight(0)).toBeCloseTo(jellyHeight(1));
     expect(jellyHeight(0)).toBeLessThan(1);
@@ -48,6 +85,8 @@ describe('visual beat tracks', () => {
     try {
       const scene = new Scene(engine);
       const camera = new TrackCamera(scene, true);
+      expect(camera.main.mode).toBe(Camera.PERSPECTIVE_CAMERA);
+      expect(camera.mirror!.mode).toBe(Camera.PERSPECTIVE_CAMERA);
       const dot = new InkDot(scene);
       const body = scene.getMeshByName('little ink')!;
       const foot = new Vector3(0, -0.5, 0);

@@ -8,10 +8,11 @@ import type { Scene } from '@babylonjs/core/scene';
 /** Bake two strip lights into a small mipmapped environment for the lacquer and metal. */
 export function lightStudio(scene: Scene): HemisphericLight {
   const sky = new HemisphericLight('skylight', new Vector3(-0.2, 1, -0.4), scene);
-  sky.intensity = 0.88;
-  sky.groundColor.set(0.27, 0.34, 0.43);
+  sky.intensity = 0.72;
+  sky.groundColor.set(0.07,0.16,0.22);
   const key = new DirectionalLight('key light', new Vector3(0.45, -1, 0.55), scene);
-  key.intensity = 1.45;
+  key.intensity = 1.62;
+  key.diffuse.set(0.77,0.94,1);
   const n = 32, faces: Uint8Array[] = [];
   const direction = Vector3.Zero();
   for (let face = 0; face < 6; face++) {

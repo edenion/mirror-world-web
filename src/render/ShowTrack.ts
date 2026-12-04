@@ -2,7 +2,7 @@ import type { ChartEventData } from '@schema/chart.schema';
 
 interface Transition { beat: number; duration: number; from: number; to: number }
 
-function lastAt<T extends { beat: number }>(keys: readonly T[], beat: number): T | undefined {
+function lastIndexAt(keys: readonly { beat: number }[], beat: number): number {
   let low = 0;
   let high = keys.length;
   while (low < high) {
@@ -10,7 +10,7 @@ function lastAt<T extends { beat: number }>(keys: readonly T[], beat: number): T
     if (keys[mid].beat <= beat) low = mid + 1;
     else high = mid;
   }
-  return keys[low - 1];
+  return low - 1;
 }
 
 class Lane {
@@ -18,7 +18,7 @@ class Lane {
   constructor(private readonly values: Float64Array, private readonly index: number) {}
 
   public sample(beat: number): void {
-    const key = lastAt(this.keys, beat);
+    const key = this.keys[lastIndexAt(this.keys, beat)];
     let value = 0;
     if (key) {
       value = key.to;
@@ -44,6 +44,9 @@ export class ShowTrack {
   private readonly angles = new Lane(this.values, 1);
   private readonly themes = new Lane(this.values, 2);
   private readonly pulses: ChartEventData[] = [];
+  private readonly warnings: {beat:number}[] = [];
+  warning = 0;
+  flipBeat = -1;
   public get roll(): number { return this.values[0]; }
   public get angle(): number { return this.values[1]; }
   public get theme(): number { return this.values[2]; }
@@ -53,6 +56,7 @@ export class ShowTrack {
       const degrees = event.params.angleDeg;
       switch (event.type) {
         case 'mirror_flip':
+          this.warnings.push({beat:event.beat-2});
           this.rolls.add(event, (typeof degrees === 'number' ? degrees : 180) * Math.PI / 180, true);
           break;
         case 'camera_angle':
@@ -73,9 +77,16 @@ export class ShowTrack {
     this.rolls.sample(beat);
     this.angles.sample(beat);
     this.themes.sample(beat);
+    const index = lastIndexAt(this.warnings,beat);
+    const key = this.warnings[index];
+    const age = key ? beat-key.beat : 2;
+    const gate = key && age < 4 ? key : this.warnings[index+1];
+    this.flipBeat = gate ? gate.beat+2 : -1;
+    const phase = age-Math.floor(age);
+    this.warning = age < 2 ? (0.32+0.68*(1-phase)**2)*Math.min(1,(2-age)*8) : 0;
   }
 
   public pulseAt(beat: number): ChartEventData | undefined {
-    return lastAt(this.pulses, beat);
+    return this.pulses[lastIndexAt(this.pulses, beat)];
   }
 }

@@ -16,7 +16,7 @@ export function parseReplay(json: string, track: Track): ReplayPayload {
     throw new Error(issue.path.join('.') + '：' + issue.message);
   }
   if (result.data.chartId !== track.data.meta.id) throw new Error('录像需要谱面 ' + result.data.chartId + '。');
-  const invalid = result.data.inputs.findIndex(input => input.beatTime > track.lastBeat);
+  const invalid = result.data.inputs.findIndex(input => (input.appliedBeat ?? input.beatTime) > track.lastBeat);
   if (invalid !== -1) throw new Error('inputs.' + invalid + '.beatTime 超出谱面终点。');
   return result.data;
 }
@@ -26,7 +26,7 @@ const immediate = (work: () => void) => work();
 
 /** Scalar writes only in the simulation. The browser replenishes pages between input and render tasks. */
 export class ReplayRecorder {
-  private readonly pages = [new Float64Array(PAGE)];
+  private readonly pages = [new Float64Array(PAGE*2)];
   private used = 0;
   private pending = false;
   constructor(private readonly defer: (work: () => void) => void = immediate) {}
@@ -41,12 +41,14 @@ export class ReplayRecorder {
     }
   }
   private readonly addPage = (): void => {
-    this.pages.push(new Float64Array(PAGE));
+    this.pages.push(new Float64Array(PAGE*2));
     this.pending = false;
   };
 
-  record(beat: number): void {
-    this.pages[Math.floor(this.used / PAGE)][this.used % PAGE] = beat;
+  record(beat: number, applied = beat): void {
+    const page = this.pages[Math.floor(this.used/PAGE)], at = (this.used%PAGE)*2;
+    page[at] = beat;
+    page[at+1] = applied;
     this.used++;
   }
 
@@ -54,7 +56,12 @@ export class ReplayRecorder {
     const prefix = start === 0 ? 0 : 1;
     const inputs = new Array<ReplayInputEvent>(this.used + prefix);
     if (prefix) inputs[0] = { beatTime: start, action: 'START' };
-    for (let i = 0; i < this.used; i++) inputs[i + prefix] = { beatTime: this.pages[Math.floor(i/PAGE)][i%PAGE], action: 'JUMP' };
+    for (let i = 0; i < this.used; i++) {
+      const page = this.pages[Math.floor(i/PAGE)], at = (i%PAGE)*2;
+      const input: ReplayInputEvent = { beatTime:page[at], action:'JUMP' };
+      if (page[at+1] !== input.beatTime) input.appliedBeat = page[at+1];
+      inputs[i+prefix] = input;
+    }
     return { chartId, seed, offsetMs, inputs };
   }
 }

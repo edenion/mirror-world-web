@@ -1,4 +1,5 @@
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { Scene } from '@babylonjs/core/scene';
@@ -10,6 +11,7 @@ import { ShowTrack } from './ShowTrack';
 import { TrackCamera } from './camera/TrackCamera';
 import { Impacts } from './entities/Impacts';
 import { InkDot } from './entities/InkDot';
+import { FlipMarker } from './entities/FlipMarker';
 import { Platforms } from './entities/Platforms';
 import { MIRROR_Y } from './entities/Space';
 import { MirrorFloor } from './pipeline/MirrorFloor';
@@ -25,10 +27,13 @@ export class TrackScene {
   private readonly show: ShowTrack;
   private readonly player: InkDot;
   private readonly platforms: Platforms;
+  private readonly marker: FlipMarker;
   private readonly impacts: Impacts;
   private readonly floor: MirrorFloor;
   private hit = -1;
   private perfect = -1;
+  private landing = -1;
+  private readonly motion = matchMedia('(prefers-reduced-motion: reduce)');
   private lightingTheme = -1;
   readonly stats?: RenderStats;
   redraw = true;
@@ -42,7 +47,7 @@ export class TrackScene {
     const scene = this.scene = new Scene(engine);
     scene.detachControl();
     scene.skipPointerMovePicking = true;
-    scene.clearColor.set(0.73, 0.84, 0.89, 1);
+    scene.clearColor.set(0.021,0.047,0.085,1);
     this.sky = lightStudio(scene);
     let mirrorRoot: TransformNode | undefined;
     if (!planar) {
@@ -54,6 +59,7 @@ export class TrackScene {
     this.show = new ShowTrack(track.data.events);
     this.cameras = new TrackCamera(scene, planar, track);
     this.platforms = new Platforms(scene, track, mirrorRoot);
+    this.marker = new FlipMarker(scene, !!mirrorRoot);
     this.player = new InkDot(scene, mirrorRoot);
     this.impacts = new Impacts(scene, track);
     this.floor = new MirrorFloor(scene, planar, this.cameras.mirrorProjection);
@@ -103,7 +109,8 @@ export class TrackScene {
     await buildMirrorGraph(this.scene, this.cameras, this.floor, () => { this.redraw = true; });
     this.platforms.update(0, -1, 0);
     for (const material of this.scene.materials) {
-      if (material instanceof PBRMaterial) material.freeze();
+      if (material instanceof PBRMaterial || (material instanceof StandardMaterial && material.disableLighting
+        && !material.opacityTexture)) material.freeze();
     }
     this.impacts.warm();
   }
@@ -120,15 +127,19 @@ export class TrackScene {
         break;
       case 'land':
       case 'clear':
+        this.landing = Math.round(s.beat);
+        this.impacts.splash(s.x,s.y,false);
+        break;
       case 'dead':
-        this.impacts.splash(s.x, s.y, cue === 'dead');
+        this.impacts.splash(s.x,s.y,true);
         break;
     }
   }
 
   public reset(seed = 0): void {
     this.player.blinkOffset = 1 + (seed % 997) / 997;
-    this.hit = this.perfect = -1;
+    this.hit = this.perfect = this.landing = -1;
+    this.player.resetTrail();
     this.impacts.reset();
     this.stats?.reset();
   }
@@ -140,15 +151,16 @@ export class TrackScene {
     const theme = this.show.theme;
     if (theme !== this.lightingTheme) {
       this.lightingTheme = theme;
-      this.scene.clearColor.set(0.73 + 0.065*theme, 0.84 - 0.045*theme, 0.89 + 0.03*theme, 1);
-      this.sky.diffuse.set(1, 1 - 0.23*theme, 1);
+      this.scene.clearColor.set(0.021+0.042*theme,0.047-0.012*theme,0.085+0.026*theme,1);
+      this.sky.diffuse.set(0.67+0.19*theme,0.88-0.25*theme,1);
     }
     const shakeAge = s.state === GameState.Dead ? effectBeat-s.beat : 1;
-    this.cameras.update(s, this.show.roll, this.show.angle, shakeAge);
+    this.cameras.update(s,this.motion.matches ? 0 : this.show.roll,this.show.angle,this.motion.matches ? 1 : shakeAge);
     this.player.update(s, this.cameras.yaw);
-    this.platforms.update(s.beat, this.hit, theme);
+    this.marker.update(this.show.flipBeat, this.show.warning, theme);
+    this.platforms.update(effectBeat,this.hit,theme,this.landing,this.show.warning,this.perfect);
     this.floor.update(effectBeat, theme, this.show.pulseAt(s.beat), this.perfect);
-    this.impacts.update(s, effectBeat);
+    this.impacts.update(s, effectBeat, this.landing, this.platforms.dip);
   }
 
   public render(s: Readonly<RunSnapshot>, effectBeat: number): void {
