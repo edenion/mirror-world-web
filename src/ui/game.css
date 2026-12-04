@@ -18,7 +18,24 @@ progress { width: clamp(48px, 18vw, 200px); height: 5px; border: 0; border-radiu
 progress::-webkit-progress-bar { background: #29434e; }
 progress::-webkit-progress-value { background: #60e7db; }
 progress::-moz-progress-bar { background: #60e7db; }
-#count-in { position: fixed; left: 50%; top: max(15%, 64px); transform: translateX(-50%); padding: .35em .85em; border-block: 1px solid #f8cc7d8a; color: #ffdc99; background: #061321d9; font-size: clamp(1.25rem, 4vw, 2.2rem); font-weight: 750; text-align: center; pointer-events: none; }
+#count-in {
+  position: fixed; left: 50%; top: max(12%, 52px); transform: translateX(-50%);
+  inline-size: clamp(58px, 10vmin, 96px); aspect-ratio: 1; display: grid; place-content: center;
+  border: 1px solid currentColor; border-radius: 50%; color: #ffda91; background: #061321ed;
+  text-align: center; line-height: 1; pointer-events: none;
+}
+#count-in small { font-size: clamp(.6rem, 1.3vmin, .8rem); font-weight: 600; letter-spacing: .12em; }
+#count-in strong { margin-top: .06em; font-size: clamp(1.8rem, 5.5vmin, 3.4rem); font-weight: 800; }
+#count-in i { position: absolute; inset: -3px; border: 2px solid currentColor; border-radius: 50%; }
+#count-in.go { color: #affeec; background: #063937ed; }
+#flip-warning {
+  position: fixed; inset: 0; pointer-events: none; border-inline: 3px solid #ffd998;
+  background: linear-gradient(90deg, #ffaf47a6, #ffac3829 4%, transparent 10% 90%, #ffac3829 96%, #ffaf47a6);
+}
+@media (prefers-reduced-motion: reduce) {
+  #count-in i { transform: none !important; opacity: .65 !important; }
+  #flip-warning { opacity: .75 !important; }
+}
 #percent { min-width: 4ch; }
 .combo { white-space: nowrap; font-size: .85rem; }
 .combo b { font-size: 1rem; }

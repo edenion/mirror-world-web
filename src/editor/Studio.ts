@@ -46,7 +46,7 @@ export async function openStudio(): Promise<void> {
   const transport = new Transport();
   let selected = 0, lane: Lane = 'tiles', recording = false, dirty = false, pending = false;
   let activeEvent: ChartEventData | undefined, activeTempo: number | undefined;
-  let frame = 0;
+  let frame = 0, pendingAccents = false;
   const eventList = combo('event-list'), tempoList = combo('tempo-list');
   const play = button('play'), record = button('record');
   const playIcon = el('play-icon');
@@ -93,7 +93,13 @@ export async function openStudio(): Promise<void> {
     frame = requestAnimationFrame(tick);
   }
   function stop(): void {
-    cancelAnimationFrame(frame); frame = 0; transport.pause(); playUI();
+    cancelAnimationFrame(frame); frame = 0; transport.pause();
+    if (pendingAccents) {
+      pendingAccents = false;
+      transport.configure(draft.data);
+      timeline.configure(draft.data);
+    }
+    playUI();
   }
   async function start(): Promise<void> {
     const needsWave = !transport.song;
@@ -168,6 +174,7 @@ export async function openStudio(): Promise<void> {
   function changed(rerenderAudio = false): void {
     dirty = true;
     if (rerenderAudio) {
+      pendingAccents = false;
       stop();
       transport.configure(draft.data);
       timeline.configure(draft.data);
@@ -179,6 +186,7 @@ export async function openStudio(): Promise<void> {
     notice('已修改');
   }
   function load(next: ChartDraft): void {
+    pendingAccents = false;
     stop(); recording = false; draft = next; selected = timeline.selection = 0;
     transport.configure(next.data); transport.seek(transport.start);
     timeline.configure(next.data);
@@ -237,7 +245,7 @@ export async function openStudio(): Promise<void> {
     'zoom-in': () => timeline.setZoom(timeline.zoom*1.4),
     'zoom-out': () => timeline.setZoom(timeline.zoom/1.4),
     'test-zero': () => preview(0), 'test-here': () => preview(selected),
-    tile: () => { draft.setTile(selected,combo('tile').value as TileData['type'],number(field('elevation'),'tiles.elevation')); changed(); },
+    tile: () => { draft.setTile(selected,combo('tile').value as TileData['type'],number(field('elevation'),'tiles.elevation')); changed(draft.data.meta.audioUrl.startsWith('synth:')); },
     insert: () => { draft.spliceBeat(selected,true); changed(true); },
     'delete-tile': () => { draft.spliceBeat(selected,false); changed(true); },
     event: () => {
@@ -322,7 +330,10 @@ export async function openStudio(): Promise<void> {
       return;
     }
     selected = timeline.selection = beat;
-    if (tile) { lane = 'tiles'; draft.setTile(selected,tile,draft.data.tiles[selected].elevation); }
+    if (tile) {
+      lane = 'tiles'; draft.setTile(selected,tile,draft.data.tiles[selected].elevation);
+      pendingAccents = draft.data.meta.audioUrl.startsWith('synth:');
+    }
     else { lane = 'events'; draft.putEvent({type,beat:selected,durationBeats:1,params:eventDefaults(type)}); }
     changed(); notice('已录入第 '+selected+' 拍 · '+(tile ? tiles[tile] : events[type]));
   });

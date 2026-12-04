@@ -9,6 +9,7 @@ import { Scene } from '@babylonjs/core/scene';
 import { AudioClock } from '@core/clock/AudioClock';
 import { GameRun } from '@core/fsm/GameRun';
 import { GameState } from '@core/fsm/GameState';
+import { demoTaps } from '../fixtures/demoRoute';
 import { Track } from '@core/chart/Track';
 import { TrackCamera } from '@render/camera/TrackCamera';
 import { InkDot, jellyHeight } from '@render/entities/InkDot';
@@ -98,14 +99,9 @@ describe('visual beat tracks', () => {
       clock.start();
       const game = new GameRun(track, clock);
       game.restart();
+      for (const beat of demoTaps) game.press(clock.getContextTimeAtBeat(beat));
       for (let i = 0; i <= track.lastBeat*16; i++) {
         const beat = i/16;
-        if (i%16 === 0 && beat < track.lastBeat) {
-          const now = track.tiles[beat], next = track.tiles[beat+1];
-          if (now.type === 'normal' && (next.type !== 'normal' || next.elevation > now.elevation)) {
-            game.press(clock.getContextTimeAtBeat(beat));
-          }
-        }
         game.update(clock.getContextTimeAtBeat(beat));
         const s = Object.freeze({ ...game.view });
         show.sample(beat);
@@ -117,7 +113,7 @@ describe('visual beat tracks', () => {
         expect(camera.mirror!.position.y + camera.main.position.y).toBeCloseTo(2*MIRROR_Y);
       }
       expect(game.view.state).toBe(GameState.Clear);
-      expect(game.view.combo).toBe(22);
+      expect(game.view.combo).toBe(demoTaps.length);
       game.restart();
       game.update(clock.getContextTimeAtBeat(9));
       expect(game.view.death).toBe('spike');

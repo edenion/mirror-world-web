@@ -88,7 +88,7 @@ export class GameRun {
     s.judgment = s.death = null;
     if (tile.type === 'gap' || tile.type === 'spike') this.finish(tile.type);
     else if (this.track.lastBeat === startBeat) this.finish(null);
-    else this.bounce(startBeat);
+    else this.flight.launch(this.track, startBeat, false);
   }
 
   public pause(): void {
@@ -168,23 +168,14 @@ export class GameRun {
   private jump(beat: number, grade: Hit): void {
     this.buffered = null;
     const s = this.frame;
-    const alreadySprung = this.flight.start === beat && this.flight.big;
-    if (!alreadySprung) {
-      this.flight.launch(this.track, beat, true, s.beat, s.y, s.beat > beat ? s.phase : 0);
-    }
+    this.flight.launch(this.track, beat, true, s.beat, s.y, s.beat > beat ? s.phase : 0);
     this.scoredTakeoff = beat;
     this.frame.combo++;
     this.frame.judgment = grade;
     this.frame.feedbackUntil = beat + 0.8;
     this.award(beat, grade);
-    if (!alreadySprung) this.cue?.('jump');
+    this.cue?.('jump');
     if (grade === 'PERFECT') this.cue?.('perfect');
-  }
-
-  private bounce(beat: number): void {
-    const spring = this.track.tiles[beat].type === 'spring';
-    this.flight.launch(this.track, beat, spring);
-    if (spring) this.cue?.('jump');
   }
 
   private advance(target: number): void {
@@ -212,7 +203,7 @@ export class GameRun {
       if (this.buffered !== null) {
         this.jump(f.end, this.buffered);
       } else {
-        this.bounce(f.end);
+        f.launch(this.track, f.end, false);
       }
     }
     return true;

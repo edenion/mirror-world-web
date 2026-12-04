@@ -1,5 +1,6 @@
 import type { Track } from '../chart/Track';
-import { BIG_JUMP_HEIGHT, ELEVATION_STEP, NORMAL_JUMP_HEIGHT, TILE_SPACING, type KinematicSample } from './Kinematics';
+import { BIG_JUMP_HEIGHT, CLIMB_JUMP_HEIGHT, ELEVATION_STEP, NORMAL_JUMP_HEIGHT,
+  SPRING_JUMP_HEIGHT, TILE_SPACING, type KinematicSample } from './Kinematics';
 
 export const TILE_WIDTH = 1.70;
 export const PLAYER_SIZE = 0.62;
@@ -14,12 +15,11 @@ const coneReach = tipReach + SPIKE_RADIUS / TILE_SPACING;
 export class Flight {
   start = 0;
   end = 1;
-  big = false;
   impact = Infinity;
   hazard: DeathReason | null = null;
   private fromY = 0;
   private toY = 0;
-  private height = 0;
+  private curvature = 0;
   private takeoff = 0;
   private lift = 0;
   private initialPhase = 0;
@@ -30,7 +30,6 @@ export class Flight {
     const from = track.tiles[start];
     this.start = start;
     this.takeoff = takeoff;
-    this.big = big;
     this.impact = Infinity;
     this.hazard = null;
     this.initialPhase = phase;
@@ -41,12 +40,23 @@ export class Flight {
     if (start === track.lastBeat) return;
 
     const next = track.tiles[start + 1];
-    const vault = big && (from.type === 'spring' || next.type === 'gap' || next.type === 'spike');
-    this.end = Math.min(start + (vault ? 2 : 1), track.lastBeat);
+    // Choose the landing before checking hazards. An ill-timed flat vault can land on a spike.
+    const span = big && next.elevation <= from.elevation ? 2 : 1;
+    this.end = Math.min(start + span, track.lastBeat);
+    const vault = this.end - start === 2;
+    const boosted = vault && from.type === 'spring';
+    const climb = from.elevation + (boosted ? 2 : Number(big));
     const landing = track.tiles[this.end];
-    const climb = from.elevation + (big ? 1 : 0);
     if (landing.type !== 'gap' && landing.elevation <= climb) this.toY = landing.elevation * ELEVATION_STEP;
-    this.height = big ? BIG_JUMP_HEIGHT : Math.min(NORMAL_JUMP_HEIGHT, ELEVATION_STEP * 0.6);
+
+    let peakHeight = NORMAL_JUMP_HEIGHT;
+    if (big) peakHeight = vault ? BIG_JUMP_HEIGHT : CLIMB_JUMP_HEIGHT;
+    if (boosted) peakHeight = SPRING_JUMP_HEIGHT;
+    // Solve the parabola through the current feet, the chosen apex, and the landing.
+    // On a descent the deck drop is applied separately once the trailing edge is clear.
+    const apex = Math.max(y, this.fromY + peakHeight);
+    const endHeight = Math.max(this.fromY, this.toY);
+    this.curvature = (Math.sqrt(apex - y) + Math.sqrt(apex - endHeight)) ** 2;
     this.lift = y - this.floorAt(takeoff);
 
     for (let i = start + 1; i <= this.end; i++) {
@@ -85,7 +95,7 @@ export class Flight {
   private yAt(beat: number): number {
     if (this.end === this.takeoff) return this.fromY;
     const t = (beat - this.takeoff) / (this.end - this.takeoff);
-    return this.floorAt(beat) + (this.lift + 4 * this.height * t) * (1 - t);
+    return this.floorAt(beat) + (this.lift + this.curvature * t) * (1 - t);
   }
 
   sample(beat: number, out: KinematicSample & { floorY: number }): void {

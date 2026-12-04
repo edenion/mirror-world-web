@@ -3,7 +3,9 @@ import type { RunSnapshot } from '@core/fsm/GameRun';
 import type { Track } from '@core/chart/Track';
 
 const percentText = Array.from({ length: 101 }, (_, i) => i + '%');
-const countText = ['', '预备　1', '预备　2', '预备　3', '预备　4'];
+const countText = ['GO', '1', '2', '3', '4'];
+const opacity = Array.from({ length: 33 }, (_, i) => String(i / 32));
+const ringScale = Array.from({ length: 33 }, (_, i) => 'scale(' + (1 + 0.22 * i / 32) + ')');
 const causes = { spike: '碰到了尖刺', gap: '落进了断层', wall: '撞上了高台' } as const;
 
 export class HudController {
@@ -29,15 +31,41 @@ export class HudController {
   private shownProgress = -1;
   private shownCombo = -1;
   private shownGrade = ' ';
-  private shownCount = 0;
+  private shownCount = -1;
+  private ringFrame = -1;
+  private warningFrame = 0;
+  private readonly warning = document.querySelector<HTMLElement>('#flip-warning')!;
   private readonly count = this.header.querySelector<HTMLElement>('#count-in')!;
 
-  public countIn(value: number): void {
-    if (this.state !== GameState.Playing) value = 0;
-    if (value === this.shownCount) return;
-    this.shownCount = value;
-    this.count.hidden = value === 0;
-    (this.count.firstChild as Text).data = countText[value];
+  private readonly countNumber = this.count.querySelector('strong')!.firstChild as Text;
+  private readonly countCaption = this.count.querySelector('small')!.firstChild as Text;
+  private readonly ring = this.count.querySelector('i')!;
+
+  public countIn(remaining: number, go = false): void {
+    const digit = this.state !== GameState.Playing ? -1 : remaining > 0 ? Math.ceil(remaining) : go ? 0 : -1;
+    if (digit !== this.shownCount) {
+      this.shownCount = digit;
+      this.count.hidden = digit < 0;
+      if (digit >= 0) {
+        this.countNumber.data = countText[digit];
+        this.countCaption.data = digit === 0 ? '起跳' : '预备';
+        this.count.classList.toggle('go', digit === 0);
+      }
+    }
+    if (digit < 0) return;
+    const frame = Math.round((digit - remaining) * 32);
+    if (frame === this.ringFrame) return;
+    this.ringFrame = frame;
+    this.ring.style.transform = ringScale[frame];
+    this.ring.style.opacity = opacity[32 - frame];
+  }
+
+  public flipWarning(strength: number): void {
+    const frame = this.state === GameState.Playing && this.shownCount < 0 ? Math.round(strength * 32) : 0;
+    if (frame === this.warningFrame) return;
+    this.warningFrame = frame;
+    this.warning.hidden = frame === 0;
+    this.warning.style.opacity = opacity[frame];
   }
   private restartHint = '轻触任意位置或按空格，从第 0 拍重新开始。';
 
@@ -79,6 +107,7 @@ export class HudController {
     this.pause.hidden = !playing;
     if (playing) return;
     this.countIn(0);
+    this.flipWarning(0);
     const terminal = s.state === GameState.Dead || s.state === GameState.Clear;
     this.tools.hidden = terminal;
     this.replays.hidden = false;
@@ -87,7 +116,7 @@ export class HudController {
     switch (s.state) {
       case GameState.Menu:
         this.title.data = '镜世界';
-        this.hint.data = '落地时轻触、按空格或 ↑ 大跳，越过尖刺、断层和高台。';
+        this.hint.data = 'GO 时按第一下。轻触、空格或 ↑：平地跨两格，紧邻的高台每级按一次。';
         this.actionText.data = '开始挑战';
         break;
       case GameState.Paused:

@@ -37,14 +37,14 @@ describe('canonical fractional-beat replay', () => {
       const t=live.clock.getContextTimeAtBeat(beat)+ms/1000;
       live.run.press(t); live.run.update(t+0.00001);
     };
-    press(0,-30); press(1,-58); press(4,110); press(5,76);
+    press(0,-130); press(1,-35); press(4,110); press(5,76);
     live.run.pause(); live.clock.stop(); live.clock.start(517); live.run.resume();
     if(clear) press(7,-40);
     live.step(12);
     expect(live.run.view.state).toBe(clear ? GameState.Clear : GameState.Dead);
     expect(Object.values(live.run.totals).every(n=>n>0)).toBe(true);
     const data = live.run.exportReplay();
-    expect(data).toMatchObject({chartId:'demo-01',seed:4294967295,offsetMs:54});
+    expect(data).toMatchObject({chartId:track.data.meta.id,seed:4294967295,offsetMs:54});
     expect(data.inputs[0].beatTime).toBeLessThan(0);
     const expected={trace:live.trace,view:live.run.view,totals:live.run.totals};
     expect(play(data,1/144,28)).toEqual(expected);

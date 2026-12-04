@@ -3,7 +3,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
 import { TrackCamera } from '@render/camera/TrackCamera';
-import { trackZ } from '@render/entities/Space';
+import { MIRROR_Y, trackZ } from '@render/entities/Space';
 import { Track } from '@core/chart/Track';
 import { GameRun } from '@core/fsm/GameRun';
 import { AudioClock } from '@core/clock/AudioClock';
@@ -16,18 +16,23 @@ it('fits the player and the next six tiles after live rotation, even mid-flip', 
     let w = 390, h = 844;
     engine.getRenderWidth = () => w; engine.getRenderHeight = () => h;
     const track = Track.parse(demo), scene = new Scene(engine);
-    const view = new TrackCamera(scene,true,track);
+    const view = new TrackCamera(scene,true);
     const run = new GameRun(track,new AudioClock({getCurrentTimeSec:()=>0}));
     const state = {...run.view};
     const distances: number[] = [];
     let max = 0;
     for (const size of [[390,844],[844,390],[1440,900]]) {
       [w,h] = size; engine.onResizeObservable.notifyObservers(engine);
+      view.update(state,0,0,1);
+      const distance = Vector3.Distance(view.main.position,view.main.focus);
+      const fov = view.main.fov;
       for (let b = 0; b < track.lastBeat; b += 0.49) {
         state.beat = b; state.x = b*TILE_SPACING; state.floorY = track.tiles[Math.floor(b)].elevation*ELEVATION_STEP;
         state.y = state.floorY+2.8;
         for (const roll of [0,Math.PI/4, Math.PI/2, Math.PI, 1.5*Math.PI]) {
           view.update(state,roll,Math.sin(b)*0.30,1);
+          expect(Vector3.Distance(view.main.position,view.main.focus)).toBeCloseTo(distance,9);
+          expect(view.main.fov).toBe(fov);
           const matrix=view.main.getViewMatrix(true).multiply(view.main.getProjectionMatrix(true));
           const project=(x:number,y:number,z:number)=>{
             const pos=Vector3.TransformCoordinates(new Vector3(x,y,z),matrix);
@@ -47,5 +52,39 @@ it('fits the player and the next six tiles after live rotation, even mid-flip', 
     }
     expect(max).toBeLessThanOrEqual(1);
     expect(distances[0]).toBeGreaterThan(distances[1]);
+  } finally { engine.dispose(); }
+});
+
+it('banks around the rail at one distance and damps only the current deck height', () => {
+  const engine = new NullEngine();
+  try {
+    const view = new TrackCamera(new Scene(engine),true);
+    const state = {...new GameRun(Track.parse(demo),new AudioClock({getCurrentTimeSec:()=>0})).view};
+    view.update(state,0,0,1);
+    const eye = view.main.position.clone(), target = view.main.focus.clone();
+    state.y = 12;
+    view.update(state,0,0,1);
+    expect(view.main.position.equals(eye)).toBe(true);
+    view.update(state,Math.PI,0,1);
+    expect(view.main.position.x).toBeCloseTo(eye.x);
+    expect(view.main.position.y).toBeCloseTo(eye.y);
+    expect(view.main.position.z - target.z).toBeCloseTo(target.z - eye.z);
+    expect(view.main.upVector.y).toBeLessThan(0);
+    expect(view.mirror!.position.y).toBeCloseTo(2*MIRROR_Y-eye.y);
+
+    state.floorY = 1.2; state.beat = 1;
+    view.update(state,0,0,1);
+    const rise = view.main.focus.y - target.y;
+    expect(rise).toBeGreaterThan(0); expect(rise).toBeLessThan(1.2);
+    view.reset();
+    state.floorY = 0; state.beat = 0;
+    view.update(state,0,0,1);
+    for (let i=1; i<=60; i++) {
+      state.beat = i/60; state.floorY = 1.2*state.beat;
+      view.update(state,0,0,1);
+    }
+    expect(view.main.focus.y-target.y).toBeCloseTo(rise,8);
+    view.reset(); view.update(state,0,0,1);
+    expect(view.main.focus.y-target.y).toBeCloseTo(1.2);
   } finally { engine.dispose(); }
 });

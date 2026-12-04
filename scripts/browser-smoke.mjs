@@ -48,8 +48,9 @@ try {
   await click('#action');
   await terminal();
   assert.equal(await evaluate('return mirrorReplay.snapshot().death'),'spike');
-  const tape = { chartId:'demo-01',seed:713,offsetMs:35,
-    inputs:[0.27,1.012,3.135].map(beatTime=>({beatTime,action:'JUMP'})) };
+  const chart = await (await fetch(origin+'/charts/demo-01.json')).json();
+  const tape = { chartId:chart.meta.id,seed:713,offsetMs:35,
+    inputs:[-0.24,0.012,4.13].map(beatTime=>({beatTime,action:'JUMP'})) };
   await evaluate(`
     window.trace = [];
     mirrorReplay.onJudgment = (beat, grade, combo) => window.trace.push([beat, grade, combo]);
@@ -67,7 +68,8 @@ try {
   }
   const first = await readRun();
   assert.deepEqual(first.trace.map(row=>row[1]),['MISS','PERFECT','GOOD','MISS']);
-  assert.equal(first.view.death,'wall');
+  assert.equal(first.view.death,'gap');
+  assert.equal(first.view.beat,8);
   for (let attempt = 0; attempt < 2; attempt++) {
     await evaluate('window.trace = []');
     await click('#watch-replay');

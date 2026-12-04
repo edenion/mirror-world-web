@@ -83,8 +83,7 @@ export async function startGame(test?: Playtest): Promise<void> {
       clock.stop();
       queueMicrotask(result);
     }
-    // A selected editor start can itself be a spring. Its impulse belongs on the downbeat.
-    music!.play(type, type === 'jump' ? Math.max(audio.getCurrentTimeSec(), downbeatSec) : undefined);
+    music!.play(type, game.view.combo);
   }
 
   function draw(): void {
@@ -93,7 +92,7 @@ export async function startGame(test?: Playtest): Promise<void> {
     if (game.view.state === GameState.Playing) {
       const now = audio.getOutputTimeSec();
       const count = remainingCount(now);
-      hud.countIn(Math.ceil(count));
+      hud.countIn(count, downbeatSec > 0 && now < downbeatSec + 0.7 * countPeriod);
       if (count === 0) game.update(now);
     }
     else if (!redraw && !world.redraw && terminalTime < 0) return;
@@ -105,6 +104,7 @@ export async function startGame(test?: Playtest): Promise<void> {
     }
     hud.update(game.view);
     world.render(game.view,effectBeat);
+    hud.flipWarning(world.flipWarning);
     world.stats?.sample(game.view.state,frameStart);
     redraw = false;
   }
@@ -142,7 +142,7 @@ export async function startGame(test?: Playtest): Promise<void> {
         const song = test?.song ?? (meta.audioUrl.startsWith('synth:') ? undefined : await audio.decodeUrl(meta.audioUrl));
         if (revision !== intent || events.signal.aborted) return;
         const offsetSec = meta.offsetMs/1000;
-        music = audio.prepareLevel(clock,track.lastBeat,song,offsetSec,meta.audioUrl.startsWith('synth:') ? synthOrigin(offsetSec) : 0);
+        music = audio.prepareLevel(clock,track,song,offsetSec,meta.audioUrl.startsWith('synth:') ? synthOrigin(offsetSec) : 0);
       }
       if (!graphics) { hud.message('正在准备 3D 轨道…'); await ensureGraphics(); }
       if (revision !== intent || document.hidden || settings.open || events.signal.aborted) return;
@@ -171,7 +171,7 @@ export async function startGame(test?: Playtest): Promise<void> {
       }
       acceptingFromMs = performance.now();
       hud.update(game.view);
-      hud.countIn(Math.ceil(count));
+      hud.countIn(count);
       graphics!.engine.getRenderingCanvas()?.focus({ preventScroll: true });
       redraw = true;
     } catch (error) {

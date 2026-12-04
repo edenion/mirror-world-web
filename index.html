@@ -12,11 +12,12 @@
     <main id="game"></main>
     <template id="game-view">
     <canvas id="renderCanvas" tabindex="-1" aria-label="镜世界节奏跳跃轨道"></canvas>
+    <div id="flip-warning" aria-hidden="true" hidden></div>
     <header id="hud" hidden>
       <div class="progress"><progress max="100" value="0" aria-label="关卡进度"></progress><span id="percent">0%</span></div>
       <div class="combo">连击 <b id="combo">0</b></div>
       <output id="grade"> </output>
-      <output id="count-in" aria-label="预备拍" hidden> </output>
+      <output id="count-in" aria-label="预备拍" hidden><i aria-hidden="true"></i><small>预备</small><strong>4</strong></output>
       <button id="pause" type="button" aria-label="暂停"><i aria-hidden="true"></i></button>
     </header>
     <section id="overlay" aria-labelledby="title">

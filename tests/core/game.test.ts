@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import demo from '../../public/charts/demo-01.json';
+import { demoTaps } from '../fixtures/demoRoute';
 import { Track } from '@core/chart/Track';
 import { AudioClock } from '@core/clock/AudioClock';
 import { GameRun, type RunCue } from '@core/fsm/GameRun';
@@ -57,11 +58,11 @@ describe('beat-driven run', () => {
     expect(cues).toEqual(['dead']);
   });
 
-  it.each(['spike', 'gap'])('vaults %s over two beats with continuous motion', hazard => {
+  it.each(['normal', 'spike', 'gap'])('vaults %s over two beats with continuous motion', hazard => {
     const { game, step, press, cues } = setup(trackOf(0, hazard, 0));
     press(0);
     step(1);
-    expect(game.view).toMatchObject({ state: GameState.Playing, x: TILE_SPACING, y: 2.8, combo: 1 });
+    expect(game.view).toMatchObject({ state: GameState.Playing, x: TILE_SPACING, y: 2.3, combo: 1 });
     press(1); // No second launch at the apex.
     step(2);
     expect(game.view).toMatchObject({ state: GameState.Clear, x: TILE_SPACING * 2, y: 0, combo: 1 });
@@ -83,13 +84,13 @@ describe('beat-driven run', () => {
 
   it('stays above an elevated spike until the cube clears it on a downhill vault', () => {
     const track = Track.parse({ ...demo, tiles: [
-      { beat: 0, elevation: 4 }, { beat: 1, type: 'spike', elevation: 5 }, { beat: 2, elevation: 0 },
+      { beat: 0, elevation: 4 }, { beat: 1, type: 'spike', elevation: 4 }, { beat: 2, elevation: 0 },
     ] });
     const { game, step, press } = setup(track);
     press(0);
     for (let frame = 60; frame <= 140; frame++) {
       step(frame / 100);
-      expect(game.view.y).toBeGreaterThan(5 * ELEVATION_STEP + 1.05);
+      expect(game.view.y).toBeGreaterThan(4 * ELEVATION_STEP + 1.05);
     }
     step(2);
     expect(game.view).toMatchObject({ y: 0, state: GameState.Clear });
@@ -144,7 +145,7 @@ describe('beat-driven run', () => {
   });
 
   it.each([-90,-75,-61])('preserves an existing combo when armed %i ms before landing', ms => {
-    const { game, step, press } = setup(trackOf(0, 0, 'gap', 0));
+    const { game, step, press } = setup(trackOf(0, 1, 'gap', 0));
     press(0); press(1, ms); step(0.999);
     expect(game.view.combo).toBe(1);
     step(3);
@@ -166,11 +167,11 @@ describe('beat-driven run', () => {
 
   it('checks the middle cone during a vault, even when the landing is clear', () => {
     const track = Track.parse({ ...demo, tiles: [
-      {beat:0}, {beat:1,type:'spike',elevation:1}, {beat:2},
+      {beat:0}, {beat:1,type:'spike'}, {beat:2},
     ]});
     const flight = new Flight();
-    // Join just above the raised deck, with the player's leading edge touching the cone.
-    flight.launch(track, 0, true, 0.8, 1.7, 0.8);
+    // Join mid-flight with the player's leading edge already touching the cone.
+    flight.launch(track, 0, true, 0.8, 0.5, 0.8);
     expect(flight.end).toBe(2);
     expect(flight.hazard).toBe('spike');
     expect(flight.impact).toBeCloseTo(0.8);
@@ -187,10 +188,57 @@ describe('beat-driven run', () => {
     expect(Number.isFinite(s.phase)).toBe(true);
   });
 
-  it('automatically vaults from a spring without manufacturing a judgment', () => {
-    const {game,step}=setup(trackOf(0,'spring','gap',0));
-    step(2); expect(game.view.y).toBeGreaterThan(2);
-    step(3); expect(game.view).toMatchObject({state:GameState.Clear,combo:0});
+  it('requires separate taps for two adjacent stairs and keeps the one-beat apex at 1.70', () => {
+    const run = setup(trackOf(0,1,2,2));
+    run.press(0);
+    let peak = 0;
+    for (let i=0; i<=100; i++) {
+      run.step(i/100);
+      peak = Math.max(peak,run.game.view.y);
+    }
+    expect(peak).toBeCloseTo(1.7,3);
+    expect(run.game.view).toMatchObject({beat:1,y:1.2,combo:1});
+    run.press(1);
+    run.step(2);
+    expect(run.game.view).toMatchObject({beat:2,y:2.4,combo:2});
+    run.step(3);
+    expect(run.game.view.state).toBe(GameState.Clear);
+  });
+
+  it('takes the adjacent higher tile first, even if its top has a spike', () => {
+    const track = Track.parse({...demo,tiles:[{beat:0},{beat:1,type:'spike',elevation:1},{beat:2}]});
+    const flight = new Flight();
+    flight.launch(track,0,true);
+    expect(flight.end).toBe(1);
+    expect(flight.hazard).toBe('spike');
+  });
+
+  it('makes tapping and resting on flat ground lead to different landing hazards', () => {
+    const track = trackOf(0,0,'gap',0);
+    const early = setup(track);
+    early.press(0); early.press(1); early.step(3);
+    expect(early.game.view).toMatchObject({state:GameState.Dead,death:'gap',beat:2});
+    const safe = setup(track);
+    safe.step(0.5); expect(safe.game.view.y).toBeCloseTo(1.05);
+    safe.press(1); safe.step(3);
+    expect(safe.game.view).toMatchObject({state:GameState.Clear,combo:1});
+  });
+
+  it('only a tapped spring can vault across the trench to a two-tier landing', () => {
+    const track = trackOf(0,'spring','gap',2);
+    const idle = setup(track);
+    idle.step(1.5); expect(idle.game.view.y).toBeCloseTo(1.05);
+    idle.step(3);
+    expect(idle.game.view).toMatchObject({state:GameState.Dead,death:'gap',combo:0});
+    expect(idle.cues).toEqual(['land','dead']);
+    const tap = setup(track);
+    tap.press(1,-75); tap.step(3);
+    expect(tap.game.view).toMatchObject({state:GameState.Clear,y:2.4,combo:1,judgment:'GOOD'});
+    const plain = setup(trackOf(0,0,'gap',2));
+    plain.press(1); plain.step(3); expect(plain.game.view.death).toBe('wall');
+    const stair = setup(trackOf('spring',1,'gap'));
+    stair.press(0); stair.step(1);
+    expect(stair.game.view).toMatchObject({beat:1,y:1.2,phase:0});
   });
 
   it('never advances to an input ahead of the sampled clock or revives a terminal run', () => {
@@ -205,25 +253,32 @@ describe('beat-driven run', () => {
     expect(game.view.state).toBe(GameState.Dead);
   });
 
+  it('punishes a second flat vault at beat 6 and an idle spring at beat 16 in the published demo', () => {
+    const track = Track.parse(demo);
+    const impatient = setup(track);
+    for (const beat of [0,4,6]) impatient.press(beat);
+    impatient.step(10);
+    expect(impatient.game.view).toMatchObject({state:GameState.Dead,death:'gap',beat:8});
+    const idleSpring = setup(track);
+    for (const beat of demoTaps) if (beat < 16) idleSpring.press(beat);
+    idleSpring.step(20);
+    expect(idleSpring.game.view).toMatchObject({state:GameState.Dead,death:'gap',beat:17});
+  });
+
   it('plays the entire published demo identically with smooth and stalled rendering', () => {
     const track = Track.parse(demo);
     expect(track.lastBeat).toBeGreaterThanOrEqual(64);
     function play(framesPerBeat: number) {
       const { game, press, step } = setup(track);
-      for (let beat = 0; beat < track.lastBeat; beat++) {
-        const tile = track.tiles[beat];
-        if (tile.type === 'gap' || tile.type === 'spike') continue;
-        const next = track.tiles[beat + 1];
-        if (next.type !== 'normal' || next.elevation > tile.elevation) press(beat, -35);
-        for (let k = 0; k < framesPerBeat; k++) step(beat + k / framesPerBeat);
-      }
+      for (const beat of demoTaps) press(beat,-35);
+      for (let frame = 0; frame < track.lastBeat*framesPerBeat; frame++) step(frame/framesPerBeat);
       step(track.lastBeat + 1);
       return game.view;
     }
     const result = play(64);
     expect(result.state).toBe(GameState.Clear);
     expect(result.beat).toBe(track.lastBeat);
-    expect(result.combo).toBeGreaterThan(10);
+    expect(result.combo).toBe(demoTaps.length);
     expect(play(0)).toEqual(result);
   });
 });

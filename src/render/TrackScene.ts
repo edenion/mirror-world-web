@@ -57,7 +57,7 @@ export class TrackScene {
       mirrorRoot.freezeWorldMatrix();
     }
     this.show = new ShowTrack(track.data.events);
-    this.cameras = new TrackCamera(scene, planar, track);
+    this.cameras = new TrackCamera(scene, planar);
     this.platforms = new Platforms(scene, track, mirrorRoot);
     this.marker = new FlipMarker(scene, !!mirrorRoot);
     this.player = new InkDot(scene, mirrorRoot);
@@ -69,6 +69,8 @@ export class TrackScene {
       this.stats = new RenderStats(engine, planar, this.impacts.mode);
     }
   }
+
+  public get flipWarning(): number { return this.show.warning; }
 
   public publishStats(): void {
     if (this.stats) {
@@ -139,6 +141,7 @@ export class TrackScene {
   public reset(seed = 0): void {
     this.player.blinkOffset = 1 + (seed % 997) / 997;
     this.hit = this.perfect = this.landing = -1;
+    this.cameras.reset();
     this.player.resetTrail();
     this.impacts.reset();
     this.stats?.reset();

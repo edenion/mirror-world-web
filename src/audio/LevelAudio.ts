@@ -1,4 +1,5 @@
 import type { AudioClock } from '@core/clock/AudioClock';
+import type { TileData } from '@schema/chart.schema';
 import type { RunCue } from '@core/fsm/GameRun';
 
 function noise(seed: number): () => number {
@@ -8,7 +9,7 @@ function noise(seed: number): () => number {
   };
 }
 
-function voiceSample(rate: number, seconds: number, wave: (t: number) => number): Float32Array {
+function voiceSample(rate: number, seconds: number, wave: (t: number) => number): Float32Array<ArrayBuffer> {
   const pcm = new Float32Array(Math.ceil(rate * seconds));
   for (let i = 0; i < pcm.length; i++) {
     const t = i / rate;
@@ -50,7 +51,7 @@ function chordBed(song: AudioBuffer, from: number, end: number, chord: readonly 
 
 // Compose directly into resident PCM once. All onsets use the same tempo map
 // as collisions and rendering, including fractional timing points.
-export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>, clock: AudioClock, lastBeat: number, offsetSec = 0): AudioBuffer {
+export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>, clock: AudioClock, lastBeat: number, offsetSec = 0, tiles?: readonly Readonly<TileData>[]): AudioBuffer {
   const rate = ctx.sampleRate;
   const first = offsetSec - synthOrigin(offsetSec);
   const frame = (beat: number): number => Math.round((clock.beatToSeconds(beat)+first)*rate);
@@ -60,6 +61,21 @@ export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer
   const kick = voiceSample(rate, 0.24, t => 0.32 * Math.exp(-17*t) * Math.sin(tau*(48*t+2.8*(1-Math.exp(-35*t)))));
   const snare = voiceSample(rate, 0.12, t => (0.17*random()+0.07*Math.sin(tau*185*t))*Math.exp(-29*t));
   const hat = voiceSample(rate, 0.055, t => 0.09 * random() * Math.exp(-75*t));
+  const accent = new Uint8Array(lastBeat + 1);
+  if (tiles) {
+    const height = new Int32Array(lastBeat + 1);
+    for (const tile of tiles) height[tile.beat] = tile.elevation;
+    for (const tile of tiles) {
+      if (tile.type === 'spike' || tile.type === 'gap' || tile.elevation > height[Math.max(0, tile.beat - 1)]) {
+        accent[tile.beat] |= 2;
+        if (tile.beat > 0) accent[tile.beat - 1] |= 1;
+      }
+      if (tile.type === 'spring') accent[tile.beat] |= 1;
+    }
+  }
+  const clave = voiceSample(rate, 0.10, t => Math.exp(-47*t) *
+    (0.16*Math.sin(tau*790*t) + 0.12*Math.sin(tau*1240*t)));
+  const tom = voiceSample(rate, 0.18, t => 0.23*Math.exp(-18*t)*Math.sin(tau*(92*t+1.9*(1-Math.exp(-36*t)))));
   const sine = Float32Array.from({length:2048}, (_,i) => Math.sin(tau*i/2048));
   const bass = chords.map(chord => voiceSample(rate,0.37,t => {
     const angle = tau*hz(chord[0]-12)*t;
@@ -74,6 +90,8 @@ export function compose(ctx: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer
     const section = Math.floor(beat/16)%4, chord = Math.floor(beat/4)%4;
     if (beat%4 === 0) chordBed(song,at,frame(beat+4),chords[chord], section === 2 ? 0.037 : 0.026,sine);
     mix(song,kick,at,beat%4 === 0 ? 1.18 : 0.92);
+    if (accent[beat] & 1) mix(song,clave,at,1,-0.16);
+    if (accent[beat] & 2) mix(song,tom,at,1,0.12);
     if (beat%2) mix(song,snare,at,section === 0 ? 0.66 : 1,-0.12);
     mix(song,hat,off,section === 2 ? 1.2 : 0.84,beat%2 ? 0.44 : -0.38);
     if (section === 2 || beat%8 === 7) mix(song,hat,frame(beat+0.75),0.6,-0.55);
@@ -99,86 +117,96 @@ function hold(param: AudioParam, now: number): void {
 
 const fadeSec = 0.006;
 
+// A permanent sample reader per instrument. Driving the shaper from -1 to +1
+// reads its baked PCM once; a silent endpoint can stay connected between hits.
 class EffectVoice {
-  private readonly source: AudioBufferSourceNode;
-  private readonly gain: GainNode;
+  private readonly cursor: ConstantSourceNode;
+  private readonly sampler: WaveShaperNode;
+  private readonly level: GainNode;
 
-  constructor(ctx: AudioContext, wave: AudioBuffer) {
-    this.gain = ctx.createGain();
-    this.gain.gain.value = 0;
-    this.gain.connect(ctx.destination);
-    this.source = ctx.createBufferSource();
-    this.source.buffer = wave;
-    this.source.loop = true;
-    this.source.connect(this.gain);
-    this.source.start();
+  constructor(ctx: AudioContext, private readonly duration: number, wave: (t: number) => number) {
+    this.cursor = ctx.createConstantSource();
+    this.cursor.offset.value = 1;
+    this.sampler = ctx.createWaveShaper();
+    this.sampler.curve = voiceSample(ctx.sampleRate, duration, wave);
+    this.level = ctx.createGain();
+    this.level.gain.value = 0;
+    this.cursor.connect(this.sampler).connect(this.level).connect(ctx.destination);
+    this.cursor.start();
   }
 
-  public play(now: number, startRate: number, endRate: number, gain: number, duration: number): void {
-    const pitch = this.source.playbackRate;
-    pitch.cancelScheduledValues(now);
-    pitch.setValueAtTime(startRate, now);
-    pitch.exponentialRampToValueAtTime(endRate, now + duration * 0.8);
-    const level = this.gain.gain;
-    hold(level, now);
-    level.linearRampToValueAtTime(gain, now + fadeSec);
-    level.exponentialRampToValueAtTime(0.0001, now + duration);
-    level.linearRampToValueAtTime(0, now + duration + fadeSec);
+  public play(when: number, rate = 1): void {
+    const position = this.cursor.offset, level = this.level.gain;
+    position.cancelScheduledValues(when);
+    position.setValueAtTime(-1, when);
+    position.linearRampToValueAtTime(1, when + this.duration / rate);
+    level.cancelScheduledValues(when);
+    level.setValueAtTime(1, when);
   }
 
   public mute(now: number): void {
-    hold(this.gain.gain, now);
-    this.gain.gain.linearRampToValueAtTime(0, now + fadeSec);
+    hold(this.level.gain, now);
+    this.level.gain.linearRampToValueAtTime(0, now + fadeSec);
+    hold(this.cursor.offset, now);
+    this.cursor.offset.setValueAtTime(1, now + fadeSec);
   }
 
   public dispose(): void {
-    this.source.stop();
-    this.source.disconnect();
-    this.gain.disconnect();
+    this.cursor.stop();
+    this.cursor.disconnect();
+    this.sampler.disconnect();
+    this.level.disconnect();
   }
+}
+
+const tau = 2 * Math.PI;
+const perfectRates = [1, 1.1225, 1.2599, 1.4983];
+function ring(t: number, hz: number, damping: number): number {
+  return t < 0 ? 0 : Math.exp(-damping*t) * Math.sin(tau*hz*t);
 }
 
 export class LevelAudio {
   private readonly song: AudioBuffer;
   private readonly voices: Record<RunCue, EffectVoice>;
   private readonly count: EffectVoice;
-  private readonly shard: EffectVoice;
+  private readonly downbeat: EffectVoice;
   private source: AudioBufferSourceNode | null = null;
   private bus: GainNode | null = null;
 
-  constructor(private readonly ctx: AudioContext, clock: AudioClock, lastBeat: number, song?: AudioBuffer,
+  constructor(private readonly ctx: AudioContext, clock: AudioClock, tiles: readonly Readonly<TileData>[], song?: AudioBuffer,
     offsetSec = 0, private readonly bufferOrigin = song ? 0 : synthOrigin(offsetSec)) {
-    this.song = song ?? compose(ctx, clock, lastBeat, offsetSec);
-    const wave = ctx.createBuffer(1, Math.round(ctx.sampleRate / 220), ctx.sampleRate);
-    const samples = wave.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) {
-      const phase = 2 * Math.PI * i / samples.length;
-      samples[i] = 0.8 * Math.sin(phase) + 0.2 * Math.sin(phase * 3);
-    }
-    const grit = ctx.createBuffer(1, 2048, ctx.sampleRate);
-    const glass = ctx.createBuffer(1,samples.length,ctx.sampleRate);
-    const partials = glass.getChannelData(0);
-    for (let i = 0; i < partials.length; i++) {
-      const p = 2*Math.PI*i/partials.length;
-      partials[i] = 0.47*Math.sin(p)+0.33*Math.sin(3*p)+0.12*Math.sin(7*p)+0.08*Math.sin(11*p);
-    }
-    this.count = new EffectVoice(ctx,glass);
-    this.shard = new EffectVoice(ctx,glass);
-    const random = noise(9);
-    const grains = grit.getChannelData(0);
-    for (let i = 0; i < grains.length; i++) grains[i] = random();
+    this.song = song ?? compose(ctx, clock, tiles.length - 1, offsetSec, tiles);
+    const grain = noise(37);
+    this.count = new EffectVoice(ctx, 0.12, t => 0.22*ring(t, 410, 39) + 0.16*ring(t, 960, 65)
+      + 0.11*Math.exp(-102*t)*grain());
+    this.downbeat = new EffectVoice(ctx, 0.19, t => 0.30*Math.exp(-23*t)*Math.sin(tau*(86*t + 1.6*(1-Math.exp(-45*t))))
+      + 0.18*ring(t, 1320, 48));
     this.voices = {
-      jump: new EffectVoice(ctx, wave), land: new EffectVoice(ctx, wave),
-      perfect: new EffectVoice(ctx, glass), dead: new EffectVoice(ctx, grit), clear: new EffectVoice(ctx, glass),
+      land: new EffectVoice(ctx, 0.14, t => 0.20*Math.exp(-34*t)*Math.sin(tau*(82*t + 1.45*(1-Math.exp(-53*t))))
+        + 0.095*ring(t, 410, 72) + 0.055*grain()*Math.exp(-94*t)),
+      jump: new EffectVoice(ctx, 0.23, t => {
+        const phase = tau*(370*t - 5.4*(1-Math.exp(-39*t)));
+        return Math.exp(-15*t)*(0.23*Math.sin(phase) + 0.075*Math.sin(2.07*phase)) + 0.13*ring(t, 770, 78);
+      }),
+      perfect: new EffectVoice(ctx, 0.31, t => 0.16*ring(t, 880, 17) + 0.10*ring(t, 2090, 33)
+        + 0.13*ring(t-0.028, 1320, 19)),
+      dead: new EffectVoice(ctx, 0.40, t => {
+        const crack = Math.exp(-62*t) + (t >= 0.034 ? 0.65*Math.exp(-73*(t-0.034)) : 0)
+          + (t >= 0.095 ? 0.45*Math.exp(-59*(t-0.095)) : 0);
+        return 0.32*crack*grain() + 0.19*ring(t, 71, 15) + 0.17*ring(t, 1730, 24)
+          + 0.14*ring(t-0.034, 2240, 29) + 0.10*ring(t-0.095, 1170, 23);
+      }),
+      clear: new EffectVoice(ctx, 0.61, t => 0.19*ring(t, 587, 9) + 0.17*ring(t-0.075, 740, 11)
+        + 0.19*ring(t-0.15, 880, 9) + 0.13*ring(t-0.225, 1175, 12)),
     };
   }
 
   public start(when: number, offset: number, remaining = 0, period = 0.5): void {
     this.silence();
     for (let n = Math.floor(remaining); n >= 1; n--) {
-      const pitch = n === 1 ? 5 : 3.3;
-      this.count.play(when-n*period,pitch,pitch*0.88,0.27,Math.min(0.085,period*0.45));
+      this.count.play(when - n * period, n === 1 ? 1.28 : 1);
     }
+    if (remaining > 0) this.downbeat.play(when);
     offset -= this.bufferOrigin;
     if (offset >= this.song.duration) return;
     when += Math.max(0, -offset);
@@ -195,18 +223,9 @@ export class LevelAudio {
     this.bus = bus;
   }
 
-  public play(cue: RunCue, now = this.ctx.currentTime): void {
-    const voice = this.voices[cue];
-    switch (cue) {
-      case 'land': voice.play(now, 0.7, 0.32, 0.09, 0.055); break;
-      case 'jump': voice.play(now, 1.1, 2.6, 0.17, 0.15); break;
-      case 'perfect': voice.play(now, 5.33, 7.99, 0.21, 0.19); break;
-      case 'dead':
-        voice.play(now, 2.6, 0.12, 0.30, 0.30);
-        this.shard.play(now,8.4,1.15,0.21,0.22);
-        break;
-      case 'clear': voice.play(now, 2, 6, 0.19, 0.58); break;
-    }
+  public play(cue: RunCue, combo = 0): void {
+    const rate = cue === 'perfect' ? perfectRates[Math.max(0, combo - 1) % perfectRates.length] : 1;
+    this.voices[cue].play(this.ctx.currentTime, rate);
   }
 
   public silence(): void {
@@ -223,13 +242,13 @@ export class LevelAudio {
     this.voices.dead.mute(now);
     this.voices.clear.mute(now);
     this.count.mute(now);
-    this.shard.mute(now);
+    this.downbeat.mute(now);
   }
 
   public dispose(): void {
     this.silence();
     for (const voice of Object.values(this.voices)) voice.dispose();
     this.count.dispose();
-    this.shard.dispose();
+    this.downbeat.dispose();
   }
 }
