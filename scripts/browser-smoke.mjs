@@ -42,9 +42,10 @@ async function createSession() {
     try {
       return await request('/session','POST',{capabilities:{alwaysMatch:caps}});
     } catch (error) {
-      // A ready driver can still be waiting for Safari's remote inspector on a cold macOS VM.
-      if (browserName !== 'safari' || attempt === 3 || !/timed out.*RWIApplication/is.test(error.message)) throw error;
-      console.warn(`Safari inspector not ready (session attempt ${attempt}/3): ${error.message}`);
+      // Safari appends the stalled startup phase (inspector discovery or session negotiation).
+      const connectionTimeout = /session timed out while connecting to a Safari instance/i.test(error.message);
+      if (browserName !== 'safari' || attempt === 3 || !connectionTimeout) throw error;
+      console.warn(`Safari connection timed out (session attempt ${attempt}/3): ${error.message}`);
       await delay(attempt * 1000);
     }
   }
